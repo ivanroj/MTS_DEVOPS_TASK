@@ -69,7 +69,7 @@ if command -v docker >/dev/null 2>&1; then
       fail "нет плагина buildx (нужен BuildKit для RUN --mount): sudo apt-get install -y docker-buildx или Docker CE"
     fi
     if [[ "${cgv}" == "1" ]]; then
-      warns "cgroup v1: kubelet >= 1.35 по умолчанию отказывается работать; будет добавлен kubelet-флаг fail-cgroupv1=false (Ubuntu 22.04+ по умолчанию на cgroup v2)"
+      warns "cgroup v1: kubelet >= 1.35 будет запущен с флагом fail-cgroupv1=false"
     else
       pass "cgroup v${cgv}"
     fi

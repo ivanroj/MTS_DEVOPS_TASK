@@ -57,19 +57,19 @@ release: ## Выпуск новой версии: make release VERSION=v2
 	@scripts/release.sh --version "$(VERSION)"
 
 .PHONY: demo-failure
-demo-failure: ## Релиз с дефектом после переключения → автоматический возврат трафика
+demo-failure: ## Релиз с дефектом после переключения: автоматический возврат трафика
 	@scripts/release.sh --version "$${VERSION:-v3-faulty}" --fault errors-behind-ingress --expect rolled_back
 
 .PHONY: demo-not-ready
-demo-not-ready: ## Релиз кандидата, который не становится Ready → отклонение до переключения
+demo-not-ready: ## Релиз кандидата, который не становится Ready: отклонение до переключения
 	@scripts/release.sh --version "$${VERSION:-v3-notready}" --fault not-ready --expect rejected
 
 .PHONY: demo-no-metrics
-demo-no-metrics: ## Релиз при недоступном Prometheus → gate не даёт ложного успеха
+demo-no-metrics: ## Релиз при недоступном Prometheus: gate не даёт ложного успеха
 	@scripts/demo-no-metrics.sh
 
 .PHONY: demo-alert
-demo-alert: ## Реальный сбой → алерт firing → восстановление → resolved (HOLD=60 — держать сбой для показа)
+demo-alert: ## Реальный сбой: алерт firing, восстановление, resolved (HOLD=60 — держать сбой для показа)
 	@ALERT_HOLD_SECONDS="$(HOLD)" $(BGCTL) demo-alert
 
 .PHONY: recover
@@ -85,7 +85,7 @@ status: ## Активный слот, версии, последние реше�
 	@$(BGCTL) status
 
 .PHONY: credentials
-credentials: ## Показать учебные пароль Grafana и API-токен (только по явному запросу)
+credentials: ## Показать учебный пароль Grafana и API-токен (только по явному запросу)
 	@$(BGCTL) credentials
 
 .PHONY: test-e2e

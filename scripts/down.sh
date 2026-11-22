@@ -10,7 +10,8 @@ load_env
 K3D="${LOCAL_DIR}/bin/k3d"
 if [[ -x "${K3D}" ]] && "${K3D}" cluster get "${CLUSTER_NAME}" >/dev/null 2>&1; then
   log "удаляю k3d-кластер ${CLUSTER_NAME} (вместе с registry ${REGISTRY_NAME})"
-  "${K3D}" cluster delete "${CLUSTER_NAME}"
+  # KUBECONFIG — kubeconfig проекта: k3d не ищет ~/.kube/config, которого у проекта нет
+  KUBECONFIG="${ADMIN_KUBECONFIG}" "${K3D}" cluster delete "${CLUSTER_NAME}"
 else
   log "k3d-кластер ${CLUSTER_NAME} не найден"
 fi
