@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 import secrets as pysecrets
 import time
 
@@ -30,6 +31,9 @@ class Checklist:
         self.items: list[tuple[str, bool, str]] = []
 
     def add(self, name: str, passed: bool, detail: str = "") -> None:
+        # Деталь — одна строка: kubectl exec дописывает «command terminated with exit code N»
+        # отдельной строкой, и в выводе она выглядела бы как ещё одна (ошибочная) проверка.
+        detail = next((line.strip() for line in detail.splitlines() if line.strip()), "")
         self.items.append((name, passed, detail))
         (ok if passed else fail)(f"{name}{': ' + detail if detail else ''}")
 
@@ -265,7 +269,8 @@ def verify_security(cfg: Config) -> int:
         c.add(
             "NetworkPolicy: прямой доступ к pod из чужого namespace запрещён",
             direct.returncode != 0,
-            (direct.stderr or direct.stdout).strip()[:100],
+            # IP pod в детали ничего не добавляет и удлиняет строку сверх ширины терминала
+            re.sub(r" \(\d{1,3}(?:\.\d{1,3}){3}\)", "", (direct.stderr or direct.stdout).strip())[:100],
         )
         c.add(
             "тот же pod через ingress-контроллер получает ответ (сеть исправна)",
