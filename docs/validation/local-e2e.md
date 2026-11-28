@@ -51,6 +51,12 @@ README. Хост — та же облачная Ubuntu 24.04.5 (4 vCPU, 15 ГБ 
 - `trivy config` (HIGH/CRITICAL): 2 находки KSV-0056 — права `release-controller` на Service,
   Ingress и NetworkPolicy; это принятый риск ([`docs/security.md`](../security.md), раздел 4).
 
+Найдено и исправлено по итогам аудита (commit `0f7d29e`): `make down PURGE=1` без `CONFIRM=yes`
+успевал удалить кластер, registry и образы и только потом отказывался удалять секреты. Теперь отказ
+происходит до любых удалений. Проверено на работающем стенде: кластер остался, `make verify` 14/14,
+`make verify-security` 17/17. Ветка с `CONFIRM=yes` не менялась; в аудите до исправления она удалила
+ключ, секреты и отчёты.
+
 ## Финальный приёмочный прогон `make test-e2e` — 2026-10-16 01:45–01:57 UTC
 
 Команда: `make up && make test-e2e`, код возврата 0. Сценарии заняли 11 мин 15 с. Commit `a6703da`
