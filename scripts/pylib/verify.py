@@ -365,13 +365,22 @@ def status(cfg: Config) -> int:
         + ("" if active.get("healthy", True) else " — НЕ подтверждён проверками")
     )
     print(f"  фаза: {state.get('phase')}; блокировка: {'занята' if kube.get_json('lease', LOCK_NAME) else 'свободна'}")
+    can = state.get("canary") or {}
+    if can:
+        steps = " → ".join(f"{w}%" for w in can.get("steps") or [])
+        print(
+            f"  канарейка: {can.get('release_id')} в слоте {can.get('slot')} получает {can.get('weight')}% трафика "
+            f"(шаг {can.get('step')} из {len(can.get('steps') or [])}: {steps})"
+        )
     rot = state.get("secret_rotation") or {}
     if rot:
         print(f"  последняя ротация токена: {rot.get('rotated_at')} (отпечаток {rot.get('token_fingerprint')})")
     print("  последние решения:")
     for item in (state.get("history") or [])[-8:]:
+        how = "канарейка" if item.get("strategy") == "canary" else ""
         print(
-            f"    {item.get('at')}  {item.get('decision'):<14} {item.get('release_id')}  {item.get('reason', '')[:90]}"
+            f"    {item.get('at')}  {item.get('decision'):<14} {how:<9} {item.get('release_id')}  "
+            f"{item.get('reason', '')[:90]}"
         )
     standby = state.get("standby") or {}
     if live and standby.get("slot") == other_slot(live):

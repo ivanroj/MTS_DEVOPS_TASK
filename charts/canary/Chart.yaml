@@ -1,0 +1,11 @@
+apiVersion: v2
+name: mts-api-canary
+description: >-
+  Временный взвешенный маршрут канареечного релиза: TraefikService делит пользовательский
+  трафик между Service стабильного слота и слота кандидата, IngressRoute с приоритетом выше
+  основного маршрута API (но ниже маршрутов по Host) направляет запросы в этот сервис.
+  Устанавливается и удаляется только release controller'ом; без этого релиза трафик идёт
+  по обычному пути Ingress → mts-api-active (charts/traffic).
+type: application
+version: 1.0.0
+appVersion: "canary"

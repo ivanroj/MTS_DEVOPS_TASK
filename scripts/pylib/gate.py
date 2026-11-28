@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import itertools
 import math
 from dataclasses import dataclass, field
 
@@ -141,3 +142,101 @@ def evaluate_metrics(snap: MetricsSnapshot, expected_pods: set[str], t: Threshol
             f"app_build_info с release_id кандидата видна у {snap.build_info_pods} из {len(expected_pods)} pod"
         )
     return GateResult(not reasons, reasons, snap.as_dict())
+
+
+# ---------------------------------------------------------------- канарейка
+def _split(samples: list[Sample], release_id: str) -> tuple[list[Sample], int]:
+    cand = [s for s in samples if s.release_id == release_id]
+    return cand, sum(1 for s in samples if not s.ok)
+
+
+def canary_share_bounds(weight: int, t: Thresholds) -> tuple[float, float]:
+    """Допустимая доля ответов кандидата при заданном весе маршрута (Traefik WRR детерминирован)."""
+    if weight >= 100:
+        return t.min_candidate_share, 1.0
+    w = weight / 100
+    return w * 0.5, min(1.0, w * 1.5 + 0.05)
+
+
+def canary_fail_fast(samples: list[Sample], release_id: str, t: Thresholds, min_candidate: int = 10) -> str | None:
+    """Ранняя остановка шага: ошибки у пользователей или у кандидата (не ждём конца шага).
+
+    Общая доля ошибок проверяется по всем пользовательским запросам: при весе 10% дефект
+    кандидата даёт ~10% ошибок у пользователей раньше, чем у кандидата наберётся выборка.
+    """
+    cand, failed = _split(samples, release_id)
+    cand_failed = sum(1 for s in cand if not s.ok)
+    if len(samples) >= t.fail_fast_min_samples and failed / len(samples) > t.max_error_ratio:
+        return (
+            f"доля неуспешных бизнес-запросов {failed / len(samples):.1%} > {t.max_error_ratio:.1%} "
+            f"на {len(samples)} запросах (у кандидата {cand_failed} из {len(cand)})"
+        )
+    if len(cand) >= min_candidate and cand_failed / len(cand) > t.max_error_ratio:
+        return (
+            f"доля неуспешных запросов кандидата {cand_failed / len(cand):.1%} > {t.max_error_ratio:.1%} "
+            f"на {len(cand)} запросах"
+        )
+    return None
+
+
+def evaluate_canary_step(
+    samples: list[Sample], release_id: str, weight: int, t: Thresholds, seconds: float, rps: float
+) -> GateResult:
+    """Итог шага канарейки по пользовательским запросам через ingress.
+
+    Нет данных — не успех: кандидат обязан получить ожидаемую долю трафика и достаточную
+    выборку, иначе шаг не пройден (маршрут мог не примениться).
+    """
+    overall = summarize_http(samples, release_id)
+    cand, _ = _split(samples, release_id)
+    cand_sum = summarize_http(cand)
+    lo, hi = canary_share_bounds(weight, t)
+    expected = weight / 100 * rps * seconds
+    min_cand = t.min_http_requests if weight >= 100 else max(10, int(expected * 0.5))
+    details = {
+        "weight": weight,
+        "window_seconds": round(seconds, 1),
+        "requests": overall["requests"],
+        "failed": overall["failed"],
+        "error_ratio": overall["error_ratio"],
+        "candidate_requests": cand_sum["requests"],
+        "candidate_failed": cand_sum["failed"],
+        "candidate_error_ratio": cand_sum["error_ratio"],
+        "candidate_p95_seconds": cand_sum["p95_seconds"],
+        "candidate_share": overall.get("candidate_share"),
+        "expected_share": [round(lo, 3), round(hi, 3)],
+        "served_by_release": overall["served_by_release"],
+        "failures_by_status": overall["failures_by_status"],
+    }
+    reasons = []
+    if cand_sum["requests"] < min_cand:
+        reasons.append(f"кандидат обслужил мало запросов: {cand_sum['requests']} < {min_cand}")
+    ratio = cand_sum["error_ratio"]
+    if ratio is None or ratio > t.max_error_ratio:
+        shown = "нет данных" if ratio is None else f"{ratio:.1%}"
+        reasons.append(f"доля ошибок кандидата {shown} > {t.max_error_ratio:.1%}")
+    users = overall["error_ratio"]
+    if users is None or users > t.max_error_ratio:
+        shown = "нет данных" if users is None else f"{users:.1%}"
+        reasons.append(f"доля ошибок у пользователей {shown} > {t.max_error_ratio:.1%}")
+    p95 = cand_sum["p95_seconds"]
+    if p95 is None or p95 > t.max_p95_seconds:
+        reasons.append(f"p95 кандидата {p95} с > {t.max_p95_seconds} с")
+    share = overall.get("candidate_share")
+    if share is None or not lo <= share <= hi:
+        shown = "нет данных" if share is None else f"{share:.0%}"
+        reasons.append(f"доля кандидата {shown} вне ожидаемой {lo:.0%}–{hi:.0%} для веса {weight}%")
+    return GateResult(not reasons, reasons, details)
+
+
+def parse_canary_steps(text: str) -> list[int]:
+    """«10,50,100» → [10, 50, 100]: возрастающие доли 1–100, последняя — 100."""
+    try:
+        steps = [int(x) for x in str(text).replace(" ", "").split(",") if x]
+    except ValueError as exc:
+        raise ValueError(f"CANARY_STEPS: ожидались целые проценты через запятую, получено {text!r}") from exc
+    if not steps or steps[-1] != 100 or any(not 1 <= s <= 100 for s in steps):
+        raise ValueError(f"CANARY_STEPS: доли 1–100, последняя 100; получено {text!r}")
+    if any(b <= a for a, b in itertools.pairwise(steps)):
+        raise ValueError(f"CANARY_STEPS: доли должны возрастать; получено {text!r}")
+    return steps

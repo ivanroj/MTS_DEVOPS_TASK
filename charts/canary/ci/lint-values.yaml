@@ -1,0 +1,4 @@
+stableSlot: blue
+canarySlot: green
+weight: 10
+releaseId: v2-20261128t000000z

@@ -124,6 +124,47 @@ interrupted_release() {
   echo "последний подтверждённый релиз до: ${before}; после восстановления: ${after}"
   [[ "${after%% *}" == "${before}" ]] && "${BGCTL[@]}" active >/dev/null && "${BGCTL[@]}" verify
 }
+no_canary_route() {
+  # после канарейки временного маршрута нет: пользовательский путь — Ingress → mts-api-active
+  local K=("${LOCAL_DIR}/bin/kubectl" --kubeconfig "${DEPLOY_KUBECONFIG}" -n mts-app)
+  if "${K[@]}" get ingressroute mts-api-canary >/dev/null 2>&1 \
+     || "${K[@]}" get traefikservice mts-api-canary >/dev/null 2>&1; then
+    echo "канареечный маршрут остался после завершения операции"
+    return 1
+  fi
+  echo "канареечного маршрута нет"
+}
+canary_safe() {
+  still_active "$1" && no_canary_route
+}
+interrupted_canary() {
+  # SIGTERM контроллеру на шаге 50% канарейки. Ожидание: recover снимает взвешенный маршрут,
+  # пользователи остаются на последнем подтверждённом релизе (стабильный Service не менялся).
+  local K=("${LOCAL_DIR}/bin/kubectl" --kubeconfig "${DEPLOY_KUBECONFIG}" -n mts-app)
+  local before
+  before="$("${BGCTL[@]}" active | "${PY}" -c 'import json,sys; print(json.load(sys.stdin)["active"]["release_id"])')"
+  CI_STAGES="build scan push" "${ROOT_DIR}/scripts/release.sh" --version v7-canary-interrupted --strategy canary \
+    > "${OUT}/canary-interrupted-main.log" 2>&1 &
+  local main=$! weight="" pid=""
+  for _ in $(seq 1 600); do
+    weight="$("${K[@]}" get configmap mts-api-release-state -o jsonpath='{.data.state\.json}' 2>/dev/null \
+              | "${PY}" -c 'import json,sys; print((json.load(sys.stdin).get("canary") or {}).get("weight",""))' \
+              2>/dev/null || true)"
+    [[ "${weight}" == "50" ]] && break
+    sleep 1
+  done
+  pid="$(pgrep -P "${main}" -f 'bgctl.py release' | head -1 || true)"
+  echo "вес канарейки перед прерыванием: ${weight}%; pid=${pid}"
+  [[ "${weight}" == "50" && -n "${pid}" ]] || return 1
+  "${K[@]}" get traefikservice mts-api-canary >/dev/null
+  kill -TERM "${pid}"
+  wait "${main}" || true
+  "${BGCTL[@]}" recover
+  local after
+  after="$("${BGCTL[@]}" active | "${PY}" -c 'import json,sys; d=json.load(sys.stdin); print(d["active"]["release_id"], d["live_slot"], d["active"]["slot"])')"
+  echo "последний подтверждённый релиз до: ${before}; после восстановления: ${after}"
+  [[ "${after%% *}" == "${before}" ]] && no_canary_route && "${BGCTL[@]}" verify
+}
 down_and_up() {
   make -C "${ROOT_DIR}" down
   [[ -z "$(docker ps -aq --filter "label=k3d.cluster=${CLUSTER_NAME}")" ]]
@@ -141,6 +182,13 @@ scenario not-ready-safe "после отклонения пользовател�
 scenario rollback       "дефект после переключения → автоматический возврат трафика"     \
   "${ROOT_DIR}/scripts/release.sh" --version v3-faulty --fault errors-behind-ingress --expect rolled_back
 scenario rollback-safe  "после возврата пользователи на v2, бизнес-методы работают"     still_active v2
+scenario canary         "канарейка v5: 10% → 50% → 100% с проверками каждого шага → promoted" \
+  "${ROOT_DIR}/scripts/release.sh" --version v5 --strategy canary --expect promoted
+scenario canary-rollback "дефект на шаге 10% → маршрут снят, пользователи на v5"        \
+  "${ROOT_DIR}/scripts/release.sh" --version v5-canary-faulty --strategy canary --fault errors-behind-ingress \
+  --expect rolled_back
+scenario canary-safe    "после канарейки: активна v5, временного маршрута нет"            canary_safe v5
+scenario canary-interrupted "SIGTERM на шаге 50% → recover снимает маршрут, пользователи на v5" interrupted_canary
 scenario interrupted    "SIGTERM контроллеру после переключения → recover возвращает трафик" interrupted_release
 scenario no-metrics     "Prometheus недоступен → gate не даёт ложного успеха"           \
   env VERSION=v3-nometrics "${ROOT_DIR}/scripts/demo-no-metrics.sh"

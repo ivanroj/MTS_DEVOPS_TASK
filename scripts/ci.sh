@@ -85,6 +85,7 @@ stage_validate() {
   stage_begin validate
   helm lint --strict "${ROOT_DIR}/charts/app" -f "${ROOT_DIR}/charts/app/ci/lint-values.yaml"
   helm lint --strict "${ROOT_DIR}/charts/traffic" -f "${ROOT_DIR}/charts/traffic/ci/lint-values.yaml"
+  helm lint --strict "${ROOT_DIR}/charts/canary" -f "${ROOT_DIR}/charts/canary/ci/lint-values.yaml"
   helm lint --strict "${ROOT_DIR}/charts/platform"
   helm lint --strict "${ROOT_DIR}/observability"
   # схема values не пропускает тег вместо digest и неизвестный слот
@@ -92,6 +93,14 @@ stage_validate() {
        --set image.digest=latest >/dev/null 2>&1; then
     die "values.schema.json чарта app пропустил образ без digest"
   fi
+  # канареечный маршрут: вес вне 0–100 и одинаковые слоты отклоняются до кластера
+  for bad in "--set weight=120" "--set canarySlot=blue"; do
+    # shellcheck disable=SC2086
+    if helm template x "${ROOT_DIR}/charts/canary" -f "${ROOT_DIR}/charts/canary/ci/lint-values.yaml" ${bad} \
+         >/dev/null 2>&1; then
+      die "чарт canary пропустил недопустимые значения (${bad})"
+    fi
+  done
   local render="${ART}/render"
   mkdir -p "${render}"
   helm template mts-observability "${ROOT_DIR}/observability" -n monitoring > "${render}/observability.yaml"

@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "required": ["stableSlot", "canarySlot", "weight", "releaseId"],
+  "properties": {
+    "stableSlot": {"type": "string", "enum": ["blue", "green"]},
+    "canarySlot": {"type": "string", "enum": ["blue", "green"]},
+    "weight": {"type": "integer", "minimum": 0, "maximum": 100},
+    "releaseId": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,62}$"},
+    "priority": {"type": "integer", "minimum": 14, "maximum": 39},
+    "entryPoints": {"type": "array", "items": {"type": "string"}, "minItems": 1}
+  }
+}

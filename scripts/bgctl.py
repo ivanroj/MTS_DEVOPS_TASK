@@ -117,7 +117,7 @@ def cmd_release(cfg: Config, args: argparse.Namespace) -> int:
     if allowed and artifact.repo != allowed:
         fail(f"образ {artifact.repo} не из разрешённого репозитория {allowed}")
         return 1
-    decision = ReleaseController(cfg, artifact).run()
+    decision = ReleaseController(cfg, artifact, strategy=args.strategy).run()
     if args.expect:
         if decision == args.expect:
             ok(f"сценарий завершился ожидаемым решением: {decision}")
@@ -217,8 +217,14 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--duration", default="168h")
     p = sub.add_parser("wait-observability", help="дождаться Prometheus/Alertmanager/Grafana")
     p.add_argument("--timeout", type=float, default=300)
-    p = sub.add_parser("release", help="blue-green релиз проверенного digest")
+    p = sub.add_parser("release", help="релиз проверенного digest: blue-green или канарейка")
     p.add_argument("--provenance", required=True, help="JSON из scripts/ci.sh (digest + Trivy)")
+    p.add_argument(
+        "--strategy",
+        choices=["bluegreen", "canary"],
+        default="bluegreen",
+        help="bluegreen — переключение целиком после проверок; canary — доля трафика по шагам CANARY_STEPS",
+    )
     p.add_argument(
         "--expect",
         choices=["promoted", "rejected", "rolled_back", "noop"],

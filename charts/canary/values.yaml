@@ -1,0 +1,10 @@
+# Все значения передаёт release controller (scripts/pylib/release.py); схема требует их явно.
+stableSlot: ""
+canarySlot: ""
+# доля трафика кандидата, % (0–100); стабильный слот получает 100 - weight
+weight: 0
+releaseId: ""
+# Приоритет маршрута: основной Ingress API (PathPrefix(`/`)) имеет приоритет 13 (длина правила),
+# маршруты по Host (grafana.localhost и т.п.) — 40+. Канареечный маршрут должен быть между ними.
+priority: 20
+entryPoints: [web]

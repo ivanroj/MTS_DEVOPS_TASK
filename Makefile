@@ -16,7 +16,7 @@ PLAYBOOK := scripts/playbook.sh
 
 .PHONY: help
 help: ## Список команд
-	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 .PHONY: prereqs
 prereqs: ## Однократно на чистой Ubuntu 22.04/24.04/26.04: Docker+buildx, Python, git, make (через sudo)
@@ -55,6 +55,15 @@ verify-security: ## Проверка мер безопасности (non-root, 
 release: ## Выпуск новой версии: make release VERSION=v2
 	@test -n "$${VERSION:-}" || { echo "укажите VERSION, например: make release VERSION=v2"; exit 2; }
 	@scripts/release.sh --version "$(VERSION)"
+
+.PHONY: canary
+canary: ## Канареечный релиз: make canary VERSION=v5 (доля трафика 10% → 50% → 100% с проверками)
+	@test -n "$${VERSION:-}" || { echo "укажите VERSION, например: make canary VERSION=v5"; exit 2; }
+	@scripts/release.sh --version "$(VERSION)" --strategy canary
+
+.PHONY: demo-canary-failure
+demo-canary-failure: ## Канарейка с дефектом: остановка на 10% трафика и автоматический возврат
+	@scripts/release.sh --version "$${VERSION:-v5-canary-faulty}" --strategy canary --fault errors-behind-ingress --expect rolled_back
 
 .PHONY: demo-failure
 demo-failure: ## Релиз с дефектом после переключения: автоматический возврат трафика

@@ -10,6 +10,12 @@
   6. переключение Service через единственного владельца — релиз mts-api-traffic;
   7. post-deploy окно: поток бизнес-запросов через реальный ingress + metrics gate;
   8. promoted, либо возврат трафика на прежний здоровый слот и проверка восстановления.
+
+Стратегия canary (make canary): шаги 6–7 заменяются постепенным переводом трафика
+(CANARY_STEPS, по умолчанию 10% → 50% → 100%) через временный взвешенный маршрут Traefik
+(charts/canary). Каждый шаг проверяется по ответам кандидата; при провале маршрут снимается —
+стабильный Service ни разу не менялся, поэтому пользователи сразу возвращаются на прежнюю
+версию. После шага 100% и metrics gate Service переключается на кандидата, маршрут снимается.
 """
 
 from __future__ import annotations
@@ -26,9 +32,12 @@ from .gate import (
     GateResult,
     MetricsSnapshot,
     Thresholds,
+    canary_fail_fast,
+    evaluate_canary_step,
     evaluate_http,
     evaluate_metrics,
     fail_fast,
+    parse_canary_steps,
     summarize_http,
 )
 from .httpprobe import QUOTE_EXPECTED_TOTAL, QUOTE_PAYLOAD, LoadGenerator, request
@@ -37,6 +46,7 @@ from .lock import LockBusy, StandLock
 from .prom import Prometheus, PromUnavailable
 from .report import Report
 from .state import (
+    CANARY_RELEASE,
     TRAFFIC_RELEASE,
     StateStore,
     deployed_slot_info,
@@ -55,6 +65,8 @@ EXIT = {
     "blocked": 10,
     "error": 1,
 }
+
+STRATEGIES = ("bluegreen", "canary")
 
 IMAGE_RE = re.compile(r"^(?P<repo>[a-z0-9][a-z0-9._/:-]*[a-z0-9])@(?P<digest>sha256:[0-9a-f]{64})$")
 VERSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,40}$")
@@ -119,9 +131,12 @@ def tool_versions(kube: Kube) -> dict:
 
 
 class ReleaseController:
-    def __init__(self, cfg: Config, artifact: Artifact | None) -> None:
+    def __init__(self, cfg: Config, artifact: Artifact | None, strategy: str = "bluegreen") -> None:
+        if strategy not in STRATEGIES:
+            raise SystemExit(f"неизвестная стратегия {strategy!r}: {', '.join(STRATEGIES)}")
         self.cfg = cfg
         self.art = artifact
+        self.strategy = strategy
         self.kube = Kube(cfg.deploy_kubeconfig, cfg.namespace)
         self.store = StateStore(self.kube)
         self.prom = Prometheus(cfg.ingress_url)
@@ -135,6 +150,12 @@ class ReleaseController:
         self.rps = cfg.num("LOAD_RPS", 8)
         self.deploy_timeout = int(cfg.num("DEPLOY_TIMEOUT_SECONDS", 120))
         self.scrape_wait = cfg.num("SCRAPE_WAIT_SECONDS", 12)
+        try:
+            self.canary_steps = parse_canary_steps(cfg.get("CANARY_STEPS", "10,50,100") or "10,50,100")
+        except ValueError as exc:
+            raise SystemExit(str(exc)) from exc
+        self.canary_step_seconds = cfg.num("CANARY_STEP_SECONDS", 20)
+        self.canary_rps = cfg.num("CANARY_RPS", 20)
         stamp = f"{utcnow():%Y%m%dt%H%M%S}z"
         if artifact is None:  # режим восстановления без нового артефакта
             self.release_id = f"recover-{stamp}"
@@ -168,6 +189,10 @@ class ReleaseController:
                 if live:
                     self._unstick_helm(slot_release(other_slot(live)))
                 if phase == "idle":
+                    if self._remove_canary():
+                        warn("снят оставшийся канареечный маршрут: весь трафик — на подтверждённый релиз")
+                        self.report.event("canary_route_removed", reason="остался без операции")
+                        return self._finish("recovered", "оставшийся канареечный маршрут снят")
                     ok("прерванных операций нет — стенд в согласованном состоянии")
                     return self._finish("nothing_to_recover", None)
                 live = self._recover_if_interrupted(state, live)
@@ -179,7 +204,15 @@ class ReleaseController:
 
     def run(self) -> str:
         self.report.set("artifact", self.art.as_dict())
-        self.report.set("thresholds", self.t.__dict__ | {"window_seconds": self.window, "rps": self.rps})
+        self.report.set("strategy", self.strategy)
+        thresholds = self.t.__dict__ | {"window_seconds": self.window, "rps": self.rps}
+        if self.strategy == "canary":
+            thresholds |= {
+                "canary_steps": self.canary_steps,
+                "canary_step_seconds": self.canary_step_seconds,
+                "canary_rps": self.canary_rps,
+            }
+        self.report.set("thresholds", thresholds)
         try:
             with StandLock(
                 self.kube, f"release/{self.release_id}", wait_seconds=self.cfg.num("LOCK_WAIT_SECONDS", 0)
@@ -201,6 +234,9 @@ class ReleaseController:
         state = self.store.load()
         live = live_active_slot(self.kube)
         live = self._recover_if_interrupted(state, live)
+        if self._remove_canary():  # маршрут без операции — несогласованное состояние
+            warn("снят оставшийся канареечный маршрут прошлой операции")
+            self.report.event("canary_route_removed", reason="остался без операции")
 
         prev_slot = live
         prev_info = deployed_slot_info(self.kube, prev_slot) if prev_slot else None
@@ -264,6 +300,12 @@ class ReleaseController:
         self._mark("metrics_precheck_passed")
         self.lock.check()
 
+        if self.strategy == "canary":
+            if prev_slot and prev_info:
+                return self._run_canary(state, cand, prev_slot, prev_info, pods)
+            warn("канарейке нужна работающая версия для сравнения — первое развёртывание идёт по blue-green")
+            self.report.event("canary_fallback_bluegreen", reason="нет предыдущего здорового слота")
+
         # 6-7. переключение и post-deploy окно под пользовательской нагрузкой
         load = LoadGenerator(self.cfg.ingress_url, self.token, self.rps).start()
         try:
@@ -323,6 +365,9 @@ class ReleaseController:
             return live
         warn(f"обнаружена прерванная операция {state.get('operation')} в фазе {phase}")
         self.report.event("recovering_interrupted_operation", phase=phase, operation=state.get("operation"))
+        if self._remove_canary():  # прерванная канарейка: пользователи уходят с кандидата сразу
+            warn("снят канареечный маршрут прерванной операции")
+            self.report.event("canary_route_removed", reason="прерванная операция")
         # Возврат — на слот, обслуживавший пользователей до прерванной операции (previous_slot);
         # state.active — запасной вариант для состояния, записанного до появления previous_slot.
         target = state.get("previous_slot") or (state.get("active") or {}).get("slot")
@@ -354,7 +399,7 @@ class ReleaseController:
         state["history"].append(
             {"release_id": state.get("operation"), "decision": "interrupted", "phase": phase, "at": iso(utcnow())}
         )
-        state.update(phase="idle", operation=None, candidate=None)
+        state.update(phase="idle", operation=None, candidate=None, canary=None)
         self.store.save(state)
         return live
 
@@ -639,6 +684,173 @@ class ReleaseController:
             (ok if res.passed else fail)(f"metrics gate: {'пройден' if res.passed else res.reasons}")
         return res
 
+    # ------------------------------------------------------------- canary
+    def _canary_exists(self) -> bool:
+        return self.kube.helm("status", CANARY_RELEASE, check=False).returncode == 0
+
+    def _set_canary_weight(self, stable: str, cand: str, weight: int) -> None:
+        log(f"канарейка: {weight}% пользовательского трафика → слот {cand}, {100 - weight}% → слот {stable}")
+        self.kube.helm(
+            "upgrade",
+            "--install",
+            CANARY_RELEASE,
+            str(ROOT / "charts" / "canary"),
+            "--history-max",
+            "3",
+            "--set-string",
+            f"stableSlot={stable}",
+            "--set-string",
+            f"canarySlot={cand}",
+            "--set",
+            f"weight={int(weight)}",
+            "--set-string",
+            f"releaseId={self.release_id}",
+            timeout=120,
+        )
+
+    def _remove_canary(self) -> bool:
+        """Снять канареечный маршрут, если он есть; True — был и снят."""
+        if not self._canary_exists():
+            return False
+        self.kube.helm("uninstall", CANARY_RELEASE, "--wait", "--timeout", "60s", timeout=120)
+        log("канареечный маршрут снят: пользовательский путь — Ingress → mts-api-active")
+        return True
+
+    @staticmethod
+    def _wait_canary_traffic(load: LoadGenerator, release_id: str, since: float, timeout: float = 15) -> float | None:
+        """Момент первого ответа кандидата после смены веса (маршрут применился)."""
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            for s in load.snapshot(since=since):
+                if s.release_id == release_id:
+                    return s.wall
+            time.sleep(0.3)
+        return None
+
+    @staticmethod
+    def _wait_canary_gone(
+        load: LoadGenerator, release_id: str, since: float, timeout: float = 20, quiet: float = 3.0
+    ) -> float | None:
+        """После снятия маршрута: время последнего ответа кандидата, когда после него
+        не меньше quiet секунд и 10 запросов отвечает только прежняя версия."""
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            samples = load.snapshot(since=since)
+            last = max((s.wall for s in samples if s.release_id == release_id), default=since)
+            after = [s for s in samples if s.wall > last]
+            if time.time() - last >= quiet and len(after) >= 10:
+                return last
+            time.sleep(0.3)
+        return None
+
+    def _observe_canary_step(self, load: LoadGenerator, weight: int, set_at: float, start: float) -> GateResult:
+        duration = self.window if weight >= 100 else self.canary_step_seconds
+        log(f"шаг {weight}%: наблюдение {duration:.0f} с, ~{self.canary_rps:.0f} бизнес-запросов/с через ingress")
+        end = start + duration
+        reason = None
+        while time.time() < end:
+            self.lock.check()
+            time.sleep(1)
+            # ошибки ловятся с момента смены веса, даже до начала окна оценки
+            reason = canary_fail_fast(load.snapshot(since=set_at), self.release_id, self.t)
+            if reason:
+                fail(f"шаг {weight}%: ранняя остановка — {reason}")
+                self.report.event("fail_fast", weight=weight, reason=reason)
+                break
+        seconds = min(time.time(), end) - start
+        res = evaluate_canary_step(
+            load.snapshot(since=start), self.release_id, weight, self.t, seconds=seconds, rps=self.canary_rps
+        )
+        if reason:  # итог шага — причина ранней остановки; полная статистика остаётся в details
+            res = GateResult(False, [reason], res.details)
+        d = res.details
+        share = d.get("candidate_share")
+        line = (
+            f"шаг {weight}%: кандидат обслужил {d['candidate_requests']} из {d['requests']} запросов "
+            f"({'—' if share is None else f'{share:.0%}'}), ошибок у кандидата {d['candidate_failed']}, "
+            f"p95 {d['candidate_p95_seconds']} с"
+        )
+        (ok if res.passed else fail)(line)
+        return res
+
+    def _run_canary(self, state: dict, cand: str, prev_slot: str, prev_info: dict, pods: list[str]) -> str:
+        steps = self.canary_steps
+        log(f"канареечный релиз: доля кандидата {' → '.join(f'{w}%' for w in steps)}")
+        load = LoadGenerator(self.cfg.ingress_url, self.token, self.canary_rps).start()
+        results: list[dict] = []
+        try:
+            time.sleep(2)
+            state["phase"] = "canary"
+            state["canary"] = {
+                "slot": cand,
+                "stable_slot": prev_slot,
+                "release_id": self.release_id,
+                "version": self.art.version,
+                "steps": steps,
+                "step": 0,
+                "weight": 0,
+                "started_at": iso(utcnow()),
+            }
+            self.store.save(state)
+            last_start = time.time()
+            for index, weight in enumerate(steps, start=1):
+                self.lock.check()
+                set_at = time.time()
+                self._set_canary_weight(prev_slot, cand, weight)
+                state["canary"].update(step=index, weight=weight, step_started_at=iso(utcnow()))
+                self.store.save(state)
+                self._mark(f"canary_{weight}", weight=weight)
+                if index == 1:
+                    self.report.set("switched_at", iso(utcnow()))
+                if weight >= 100:
+                    seen = self._wait_cutover(load, self.release_id, since=set_at)
+                else:
+                    first = self._wait_canary_traffic(load, self.release_id, since=set_at)
+                    # смена весов применяется Traefik не мгновенно (троттлинг провайдера ~2 с)
+                    seen = max(first, set_at + 2.5) if first else None
+                start = seen or time.time()
+                res = self._observe_canary_step(load, weight, set_at, start)
+                results.append({"weight": weight, "passed": res.passed, "reasons": res.reasons, **res.details})
+                self.report.check(f"canary_step_{weight}", "passed" if res.passed else "failed", **res.as_dict())
+                if not res.passed:
+                    self._report_canary(results)
+                    reasons = f"шаг {weight}%: " + "; ".join(res.reasons)
+                    return self._handle_failure(
+                        state, load, cand, prev_slot, prev_info, reasons, pods, set_at, canary=True
+                    )
+                last_start = start
+            metrics_res = self._metrics_gate(cand, pods, last_start)
+            self.report.check("metrics_gate", "passed" if metrics_res.passed else "failed", **metrics_res.as_dict())
+            self._report_canary(results)
+            if not metrics_res.passed:
+                reasons = "; ".join(metrics_res.reasons)
+                return self._handle_failure(
+                    state, load, cand, prev_slot, prev_info, reasons, pods, last_start, canary=True
+                )
+            # закрепление: стабильный Service → кандидат, затем временный маршрут снимается
+            state["phase"] = "switching"
+            self.store.save(state)
+            self._switch(cand)
+            self._remove_canary()
+            self._mark("traffic_switched", to=cand, previous=prev_slot)
+            if not self._await_ingress_release(self.release_id):
+                raise RuntimeError(f"после закрепления ingress не отдаёт {self.release_id}")
+            return self._promote(state, cand, prev_info)
+        finally:
+            load.stop()
+
+    def _report_canary(self, results: list[dict]) -> None:
+        self.report.set(
+            "canary",
+            {
+                "steps": self.canary_steps,
+                "step_seconds": self.canary_step_seconds,
+                "final_window_seconds": self.window,
+                "rps": self.canary_rps,
+                "results": results,
+            },
+        )
+
     # ------------------------------------------------------------ decisions
     def _promote(self, state: dict, cand: str, prev_info: dict | None) -> str:
         self.lock.check()
@@ -686,6 +898,7 @@ class ReleaseController:
         reasons: str,
         pods: list[str] | None = None,
         cutover: float | None = None,
+        canary: bool = False,
     ) -> str:
         if not prev_slot or not prev_info:
             state["active"] = {
@@ -700,14 +913,28 @@ class ReleaseController:
             self.report.set("rollback", {"performed": False, "reason": "нет предыдущего здорового релиза"})
             return self._finish("failed", reasons)
 
-        warn(f"деградация после переключения: {reasons}. Возвращаю трафик на {prev_slot}")
+        if canary:
+            warn(f"канарейка остановлена: {reasons}. Снимаю канареечный маршрут — весь трафик на {prev_slot}")
+        else:
+            warn(f"деградация после переключения: {reasons}. Возвращаю трафик на {prev_slot}")
         state["phase"] = "rolling_back"
         self.store.save(state)
         rb_started = time.time()
-        self._switch(prev_slot)
+        if canary:
+            # стабильный Service не менялся: достаточно убрать взвешенный маршрут
+            self._remove_canary()
+        else:
+            self._switch(prev_slot)
         self._mark("traffic_rolled_back", to=prev_slot)
-        back = self._wait_cutover(load, prev_info.get("release_id", ""), since=rb_started)
+        if canary:
+            back = self._wait_canary_gone(load, self.release_id, since=rb_started)
+        else:
+            back = self._wait_cutover(load, prev_info.get("release_id", ""), since=rb_started)
         verification: dict = {"cutback_observed": back is not None}
+        if canary:
+            verification["candidate_requests_after_rollback"] = sum(
+                1 for s in load.snapshot(since=rb_started) if s.release_id == self.release_id
+            )
         recovered = False
         if back is not None:
             self._mark("cutback_observed", seconds_after_rollback=round(back - rb_started, 2))
@@ -731,7 +958,8 @@ class ReleaseController:
                 "performed": True,
                 "target_slot": prev_slot,
                 "target_release": prev_info.get("release_id"),
-                "seconds_to_cutback": round(back - rb_started, 2) if back else None,
+                "seconds_to_cutback": round(max(0.0, back - rb_started), 2) if back else None,
+                "method": "снят канареечный маршрут" if canary else "переключён Service mts-api-active",
                 "recovery_verified": recovered,
                 "verification": verification,
             },
@@ -754,10 +982,11 @@ class ReleaseController:
                 "version": self.art.version,
                 "digest": self.art.digest,
                 "slot": (state.get("candidate") or {}).get("slot"),
+                "strategy": self.strategy,
                 "at": iso(utcnow()),
             }
         )
-        state.update(phase="idle", operation=None, candidate=None)
+        state.update(phase="idle", operation=None, candidate=None, canary=None)
         self.store.save(state)
 
     def _finish(self, decision: str, reason: str | None) -> str:

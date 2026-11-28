@@ -34,6 +34,10 @@ rules:
   - apiGroups: [networking.k8s.io]
     resources: [ingresses, networkpolicies]
     verbs: [get, list, watch, create, update, patch, delete]
+  # канареечный релиз: временный взвешенный маршрут Traefik (charts/canary)
+  - apiGroups: [traefik.io]
+    resources: [ingressroutes, traefikservices]
+    verbs: [get, list, watch, create, update, patch, delete]
   # общая блокировка стенда
   - apiGroups: [coordination.k8s.io]
     resources: [leases]

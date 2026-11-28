@@ -16,6 +16,7 @@ from .kube import Kube
 STATE_CM = "mts-api-release-state"
 ACTIVE_SERVICE = "mts-api-active"
 TRAFFIC_RELEASE = "mts-api-traffic"
+CANARY_RELEASE = "mts-api-canary"
 SLOTS = ("blue", "green")
 HISTORY_LIMIT = 25
 
@@ -26,6 +27,7 @@ EMPTY_STATE: dict = {
     "active": None,
     "standby": None,
     "candidate": None,
+    "canary": None,
     "previous_slot": None,
     "secret_rotation": None,
     "history": [],

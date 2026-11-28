@@ -1,0 +1,47 @@
+{{- if eq .Values.stableSlot .Values.canarySlot }}
+{{- fail "stableSlot и canarySlot должны различаться" }}
+{{- end }}
+# Взвешенный round-robin Traefik между Service слотов (charts/app: mts-api-<slot>).
+apiVersion: traefik.io/v1alpha1
+kind: TraefikService
+metadata:
+  name: mts-api-canary
+  labels:
+    app.kubernetes.io/name: mts-api
+    app.kubernetes.io/component: canary
+    app.kubernetes.io/part-of: mts-devops
+  annotations:
+    mts-devops/stable-slot: {{ .Values.stableSlot | quote }}
+    mts-devops/canary-slot: {{ .Values.canarySlot | quote }}
+    mts-devops/canary-weight: {{ .Values.weight | quote }}
+    mts-devops/release-id: {{ .Values.releaseId | quote }}
+spec:
+  weighted:
+    services:
+      - name: mts-api-{{ .Values.stableSlot }}
+        port: 80
+        weight: {{ sub 100 (int .Values.weight) }}
+      - name: mts-api-{{ .Values.canarySlot }}
+        port: 80
+        weight: {{ int .Values.weight }}
+---
+# Пользовательский путь на время канарейки. Тот же match, что у основного Ingress API,
+# но с явным приоритетом выше его (13) и ниже маршрутов по Host (Grafana, Prometheus, портал).
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: mts-api-canary
+  labels:
+    app.kubernetes.io/name: mts-api
+    app.kubernetes.io/component: canary
+    app.kubernetes.io/part-of: mts-devops
+spec:
+  entryPoints:
+    {{- toYaml .Values.entryPoints | nindent 4 }}
+  routes:
+    - match: PathPrefix(`/`)
+      kind: Rule
+      priority: {{ .Values.priority }}
+      services:
+        - name: mts-api-canary
+          kind: TraefikService

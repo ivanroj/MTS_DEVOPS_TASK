@@ -80,6 +80,8 @@ def render_markdown(d: dict) -> str:
         f"- Переключение: {_fmt(d.get('switched_at'))}",
         f"- Завершение: {d['finished_at']}",
     ]
+    if d.get("strategy"):
+        lines.append(f"- Стратегия: {'канарейка' if d['strategy'] == 'canary' else 'blue-green'}")
     if d.get("durations"):
         lines.append(f"- Длительности, с: {_fmt(d['durations'])}")
     if d.get("artifact"):
@@ -113,6 +115,28 @@ def render_markdown(d: dict) -> str:
         for name, c in d["checks"].items():
             extra = {k: v for k, v in c.items() if k not in ("status", "at")}
             lines.append(f"| {name} | **{c['status']}** | {_cell(extra)} |")
+    if d.get("canary"):
+        c = d["canary"]
+        steps = " → ".join(f"{w}%" for w in c.get("steps") or [])
+        lines += [
+            "",
+            "## Канарейка",
+            "",
+            f"Шаги {steps}; окно шага {_fmt(c.get('step_seconds'))} с, на 100% — "
+            f"{_fmt(c.get('final_window_seconds'))} с; нагрузка ~{_fmt(c.get('rps'))} бизнес-запросов/с.",
+            "",
+            "| вес | итог | запросов | у кандидата | доля кандидата | ошибок у кандидата | p95 кандидата, с "
+            "| причина |",
+            "|---|---|---|---|---|---|---|---|",
+        ]
+        for r in c.get("results") or []:
+            share = r.get("candidate_share")
+            lines.append(
+                f"| {r.get('weight')}% | **{'passed' if r.get('passed') else 'failed'}** | {_fmt(r.get('requests'))} | "
+                f"{_fmt(r.get('candidate_requests'))} | {'—' if share is None else f'{share:.1%}'} | "
+                f"{_fmt(r.get('candidate_failed'))} | {_fmt(r.get('candidate_p95_seconds'))} | "
+                f"{_cell('; '.join(r.get('reasons') or []) or '—')} |"
+            )
     if d.get("rollback"):
         lines += ["", "## Возврат трафика", "", f"{_fmt(d['rollback'])}"]
     if d.get("tools"):
