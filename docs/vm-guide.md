@@ -83,6 +83,7 @@ make up
 ```text
  Стенд готов за 207 с. Все адреса открываются только на этом компьютере (127.0.0.1).
 
+   Портал:        http://portal.localhost:8080    (слоты, канарейка, SLO, решения, алерты)
    API:           http://127.0.0.1:8080/api/v1/tariffs
    Grafana:       http://grafana.localhost:8080   (логин admin, пароль: make credentials)
    Prometheus:    http://prometheus.localhost:8080
@@ -103,16 +104,18 @@ make up
 
 | Команда | Время | Ожидаемый результат |
 |---|---|---|
-| `make verify` | ~1 с | 14 проверок `[ OK ]`: API через ingress, ответ 401 без токена, расчёт с токеном, Prometheus targets, правила алертов, Grafana |
+| `make verify` | ~1 с | 17 проверок `[ OK ]`: API через ingress, ответ 401 без токена, расчёт с токеном, Prometheus targets, правила алертов, бюджет ошибок SLO, Grafana и оба дашборда, портал релизов |
 | `make release VERSION=v2` | 75–120 с | Полный CI → кандидат в неактивном слоте → preview → переключение → окно наблюдения → решение `promoted`. `make status` показывает `[ACTIVE ] green версия=v2`. Первый релиз после включения ВМ дольше: Trivy обновляет базу уязвимостей, кэши ещё пустые |
+| `make canary VERSION=v5` | ~2 мин | Канареечный релиз: доля кандидата 10% → 50% → 100%, после каждого шага — итог (запросы кандидата, ошибки, p95), затем `promoted`. На портале http://portal.localhost:8080 видны шкала шагов и деление трафика |
+| `make demo-canary-failure` | ~50 с | Канарейка с дефектом: остановка на шаге 10% за несколько секунд, маршрут снят, решение `rolled_back`. Пострадала только малая доля запросов |
 | `make demo-failure` | ~45 с | Версия с дефектом проходит preview, но после переключения отвечает 5xx. Трафик **автоматически возвращается** на прежний слот, решение `rolled_back`. Активной остаётся v2 |
 | `make demo-not-ready` | ~75 с | Кандидат не становится Ready → решение `rejected` **до** переключения. Пользователи не затронуты |
 | `make demo-no-metrics` | ~30 с | Prometheus временно выключен → релиз `rejected`: нет метрик — значит, нет и подтверждения успеха. Затем Prometheus возвращается |
 | `make demo-alert` | ~55 с | Реальный сбой → алерт `MtsApiSyntheticProbeFailing` проходит pending → firing → Alertmanager → восстановление → resolved. На показе: `make demo-alert HOLD=60` держит сбой ещё 60 с после доставки алерта — успеете открыть Prometheus, Alertmanager и Grafana |
 | `make rotate-secret` | ~3 с | Новый токен работает во всех pod обоих слотов, старый отклоняется (401) |
-| `make verify-security` | ~10 с | 17 проверок: non-root, read-only FS, NetworkPolicy, RBAC, шифрование Secret |
+| `make verify-security` | ~10 с | 19 проверок: non-root, read-only FS, NetworkPolicy, RBAC (релизы и портал), шифрование Secret |
 | `make status` | ~1 с | Активный слот, версии, история решений |
-| `make test-e2e` | ~9–13 мин | Все 15 приёмочных сценариев подряд, итог `все сценарии пройдены` |
+| `make test-e2e` | ~12–16 мин | Все 19 приёмочных сценариев подряд, итог `все сценарии пройдены` |
 
 Каждый релиз сохраняет отчёт в `.local/reports/release-*.md` (и `.json`): решение, причина,
 проверки, метрики, длительности. Если результат отличается от таблицы, выполните `make status` и
@@ -143,14 +146,15 @@ ssh -p 2222 -L 8080:127.0.0.1:8080 <пользователь>@127.0.0.1
 
 | Адрес | Что |
 |---|---|
-| http://grafana.localhost:8080 | Grafana, дашборд «MTS DevOps — демо-API: доступность, релизы, ресурсы». Логин `admin`, пароль покажет `make credentials` в ВМ |
+| http://portal.localhost:8080 | Портал релизов: какая версия обслуживает пользователей, ход канарейки, SLO и бюджет ошибок, лента решений с отчётами, алерты и уведомления дежурному ([`portal.md`](portal.md)) |
+| http://grafana.localhost:8080 | Grafana: дашборды «MTS DevOps — демо-API» и «SLO, бюджет ошибок и релизы». Логин `admin`, пароль покажет `make credentials` в ВМ |
 | http://prometheus.localhost:8080 | Prometheus: Status → Targets, Alerts |
 | http://alertmanager.localhost:8080 | Alertmanager |
 | http://127.0.0.1:8080/api/v1/tariffs | API |
 
 Chrome, Firefox и Edge сами направляют `*.localhost` на `127.0.0.1`. Если браузер не открывает
 адрес (например, Safari), добавьте на **своём** компьютере в файл hosts строку
-`127.0.0.1 grafana.localhost prometheus.localhost alertmanager.localhost`.
+`127.0.0.1 portal.localhost grafana.localhost prometheus.localhost alertmanager.localhost`.
 Файл hosts: Windows — `C:\Windows\System32\drivers\etc\hosts`, macOS и Linux — `/etc/hosts`.
 
 ## 6. Остановка, перезапуск ВМ, удаление
@@ -189,6 +193,9 @@ Chrome, Firefox и Edge сами направляют `*.localhost` на `127.0.
 | Ubuntu 24.04 aarch64 (arm64), чистая ВМ | Runner `ubuntu-24.04-arm`: `make prereqs` → … → 15 сценариев | ✅ 15/15, `make up` 3 мин 17 с |
 | Ubuntu 22.04 / 24.04 / 26.04 — пакеты и окружение | Контейнер `ubuntu:<версия>` с Docker хоста. `make prereqs` ставит Docker CLI (`docker.io`), buildx и Python из архивов Ubuntu, дальше — полный путь. Docker daemon — от хоста | ✅ 15/15 в каждом (Python 3.12 / 3.12 / 3.14) |
 | Ubuntu 24.04, среда разработки | Маршрут из раздела 4 вручную; перезапуск Docker как имитация перезагрузки | ✅ все команды; после перезапуска `verify` 14/14 через 34 с ([`docs/validation/local-e2e.md`](validation/local-e2e.md)) |
+
+Матрица выше прогонялась на наборе из 15 сценариев (до канарейки). Полный набор из 19 сценариев
+проверен на стенде разработки ([`docs/validation/local-e2e.md`](validation/local-e2e.md)).
 
 Пиковая память хоста за `make up` и 15 сценариев — около 2,2 ГиБ. Место на диске после полного
 прогона — около 9 ГБ.

@@ -84,6 +84,17 @@ Docker, ресурсы, порты, конфликтующие объекты и
 k3s, приложение (4 pod), Prometheus, Grafana, Alertmanager и blackbox. Если памяти мало, уменьшите
 `replicas` в `charts/app/values.yaml` до 1 и уменьшите `prometheus.retentionSize`.
 
+## Портал, канарейка, SLO
+
+| Симптом | Решение |
+|---|---|
+| портал показывает «Часть данных недоступна: …» | Портал читает Kubernetes API, Prometheus и Alertmanager. Названный источник не отвечает: `make verify` покажет, какой именно. После перезапуска стенда подождите 1–2 минуты |
+| http://portal.localhost:8080 не открывается | `kubectl -n monitoring get pod -l app.kubernetes.io/name=portal`; `make up` переустановит портал. Браузер без поддержки `*.localhost` (Safari) — строка в hosts, см. [`vm-guide.md`](vm-guide.md), раздел 5 |
+| `make canary` остановился на первом шаге с «кандидат обслужил мало запросов» | Маршрут не применился или Traefik не видит pod кандидата: `kubectl -n mts-app get ingressroute,traefikservice`, `kubectl -n kube-system logs deploy/traefik --tail=50`. Пользователи остаются на прежней версии |
+| `make status` показывает фазу `canary`, а команда уже не идёт | Канарейка прервана: `make recover` снимет маршрут ([`runbooks.md`](runbooks.md#канареечный-релиз-прерван)) |
+| SLO показывает «нет данных» | Нет запросов к API (даже пробы) или Traefik перезапускается; `make verify` проверяет, что бюджет считается. Метрики маршрутов включает `make up` (HelmChartConfig `traefik` в kube-system) |
+| бюджет ошибок «исчерпан» после демонстраций | Ожидаемо: `make demo-alert` и неудачные релизы — настоящие ошибки для пользователей, а трафик стенда небольшой. Окно SLO — сутки ([`slo.md`](slo.md)) |
+
 ## Trivy
 
 | Симптом | Решение |

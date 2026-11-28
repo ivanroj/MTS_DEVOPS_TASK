@@ -4,7 +4,7 @@
 одно: каждая мера описана, и её можно проверить.
 
 Для каждой меры ниже указано: что сделано, где это находится и как это проверить. Сводная проверка —
-`make verify-security` (17 проверок на работающем стенде) и стадия `lint` конвейера CI.
+`make verify-security` (19 проверок на работающем стенде) и стадия `lint` конвейера CI.
 
 ## 1. Секреты
 
@@ -65,7 +65,8 @@
 | У каждого слота свой ServiceAccount. Токен API в pod не монтируется (`automountServiceAccountToken: false`) | `charts/app/templates/*` | `verify-security`: «токен ServiceAccount не смонтирован» |
 | Контейнер: UID 10001, `runAsNonRoot`, без privilege escalation, все capabilities сброшены (`drop: [ALL]`), `seccompProfile: RuntimeDefault`, корневая ФС только для чтения, `/tmp` — отдельный emptyDir 16 МиБ, заданы requests/limits | `charts/app/templates/deployment.yaml` | `verify-security`: uid=10001, `touch /app/probe` → Read-only, CapEff=0 |
 | NetworkPolicy: в namespace по умолчанию запрещён весь трафик (default-deny). В слот разрешён вход только от Traefik и Prometheus на порт 8000, выход — только в DNS | `charts/platform`, `charts/app/templates/networkpolicy.yaml` | `verify-security`: pod из чужого namespace получает отказ, а через ingress тот же pod получает 200. Из pod приложения DNS работает, TCP к API-серверу запрещён. То, что контроллер NetworkPolicy в k3s (kube-router) применяет политики, проверено, а не предполагается |
-| RBAC релизов: у `release-controller` есть Role только в `mts-app`. Нет прав на `pods/exec`, узлы, ClusterRole и другие namespace | `charts/platform/templates/rbac.yaml` | `verify-security`: `kubectl auth can-i …` |
+| RBAC релизов: у `release-controller` есть Role только в `mts-app`. Нет прав на `pods/exec`, узлы, ClusterRole и другие namespace. Для канарейки — `ingressroutes`/`traefikservices` (`traefik.io`) в том же namespace | `charts/platform/templates/rbac.yaml` | `verify-security`: `kubectl auth can-i …` |
+| Портал релизов: Role только на чтение — два ConfigMap состояния и отчётов, Service `mts-api-active` и канареечный TraefikService (по именам), список Deployment и pod. Нет Secret, записи и exec. NetworkPolicy пода: вход — Traefik, Prometheus, Alertmanager; выход — DNS, Prometheus, Alertmanager, API-сервер. Страница — строгая CSP, webhook Alertmanager принимается только изнутри кластера | `charts/portal/templates/rbac.yaml`, `networkpolicy.yaml`; [`portal.md`](portal.md) | `verify-security`: «портал: читает состояние релизов, но не меняет его», «портал: не читает Secret, не меняет нагрузки, нет exec» |
 | Prometheus: доступ к `nodes/metrics` вместо `nodes/proxy`. Для обнаружения pod — Role только в нужных namespace. TLS к kubelet проверяется по CA кластера | `observability/templates/prometheus.yaml` | `kubectl auth can-i --as=system:serviceaccount:monitoring:prometheus get nodes/proxy` → no |
 | Образ: Alpine 3.24, без pip, без shell-утилит сверх busybox, запуск от непривилегированного пользователя | `app/Dockerfile` | `docker run --rm --entrypoint python <img> -c "import pip"` → ModuleNotFoundError |
 
@@ -84,11 +85,12 @@
 - admin-kubeconfig k3d даёт полный доступ к учебному кластеру.
 - У релизной учётной записи есть право `get secrets` в `mts-app`: оно нужно Helm для хранения
   релизов. Поэтому в Secret нет самих токенов.
-- Релизная учётная запись может изменять Service, Ingress и NetworkPolicy в `mts-app`: контроллер
-  релизов ставит чарты `traffic` (стабильный Service и Ingress — через них переключается трафик) и
-  `app` (Service и NetworkPolicy слота). `trivy config` отмечает это правилом KSV-0056 (HIGH). Риск
-  принят: права действуют только в одном namespace, токен выдаётся через TokenRequest на 7 дней и
-  хранится только на хосте стенда.
+- Релизная учётная запись может изменять Service, Ingress, NetworkPolicy и маршруты Traefik
+  (`IngressRoute`, `TraefikService`) в `mts-app`: контроллер релизов ставит чарты `traffic`
+  (стабильный Service и Ingress — через них переключается трафик), `app` (Service и NetworkPolicy
+  слота) и `canary` (временный взвешенный маршрут). `trivy config` отмечает это правилом KSV-0056
+  (HIGH). Риск принят: права действуют только в одном namespace, токен выдаётся через TokenRequest на
+  7 дней и хранится только на хосте стенда.
 - На удалённом стенде (не проверено) команду `release` от CI выполняет служебный пользователь стенда.
   Он состоит в группе `docker`. Граница доверия — forced command и проверка provenance
   (см. [remote-cd.md](remote-cd.md), раздел «Границы полномочий»).

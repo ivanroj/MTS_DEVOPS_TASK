@@ -1,7 +1,7 @@
 # Архитектура
 
 Документ описывает, из каких частей состоит стенд, какой путь проходит образ от кода до кластера и
-как устроен релиз blue-green. Почему выбраны именно эти решения, объясняет
+как устроены релизы blue-green и канареечный. Почему выбраны именно эти решения, объясняет
 [`decisions.md`](decisions.md).
 
 ## 1. Общая схема
@@ -35,15 +35,17 @@ flowchart LR
       TR["Traefik (Ingress)<br/>127.0.0.1:8080"]
       subgraph APP["namespace mts-app (PSA restricted, default-deny)"]
         SVC["Service mts-api-active<br/>selector slot=…<br/>(владелец: релиз mts-api-traffic)"]
+        CAN["канареечный маршрут<br/>IngressRoute + TraefikService<br/>(только во время make canary)"]
         BLUE["mts-api-blue<br/>Deployment ×2"]
         GREEN["mts-api-green<br/>Deployment ×2"]
         SEC[["Secret api-auth<br/>(SHA-256 токенов)"]]
-        CM[["ConfigMap release-state<br/>Lease change-lock"]]
+        CM[["ConfigMap release-state и release-reports<br/>Lease change-lock"]]
       end
       subgraph MON["namespace monitoring"]
         PR["Prometheus"] --> AM["Alertmanager"]
         GF["Grafana"] --> PR
         BB["blackbox exporter"]
+        PT["Портал релизов<br/>portal.localhost (только чтение)"]
       end
     end
   end
@@ -54,6 +56,8 @@ flowchart LR
   AGE -. ключ .-> SOPS
   BG -- "helm: слот-кандидат" --> GREEN
   BG -- "helm: activeSlot" --> SVC
+  BG -. "helm: веса канарейки" .-> CAN
+  TR -. "канарейка: доля по весам" .-> CAN -.-> BLUE & GREEN
   BG -- "port-forward: preview" --> GREEN
   BG -- "нагрузка и проверки через ingress" --> TR
   BG -- PromQL gate --> PR
@@ -63,6 +67,9 @@ flowchart LR
   SEC -- "volume (файл)" --> BLUE & GREEN
   PR -- scrape --> BLUE & GREEN & TR
   BB -- "GET /api/v1/tariffs<br/>через Traefik" --> TR
+  PT -- "чтение состояния и отчётов" --> CM
+  PT -- PromQL --> PR
+  AM -- "webhook: уведомления дежурным" --> PT
   GHA --> GHCR --> DEP
   DEP -- "ssh deploy@host release < provenance.json" --> RemoteHost[("Удалённый Ubuntu-стенд<br/>тот же bgctl")]
 ```
@@ -79,9 +86,11 @@ flowchart LR
 | Платформа | `charts/platform` | namespace с PSA `restricted`, default-deny NetworkPolicy, RBAC `release-controller` |
 | Слот | `charts/app` | Deployment/Service/ServiceAccount/NetworkPolicy одного слота, образ только по digest |
 | Маршрутизация | `charts/traffic` | **единственный** владелец Service `mts-api-active` и Ingress |
-| Наблюдаемость | `observability/` | Prometheus, Alertmanager, Grafana, blackbox; правила, дашборд, тесты promtool |
+| Канареечный маршрут | `charts/canary` | временный TraefikService с весами и IngressRoute; ставится и снимается только контроллером |
+| Портал релизов | `charts/portal` | сводка стенда, лента решений с отчётами, уведомления дежурного; только чтение |
+| Наблюдаемость | `observability/` | Prometheus, Alertmanager, Grafana, blackbox; правила здоровья и SLO, два дашборда, тесты promtool |
 | CI | `scripts/ci.sh`, `scripts/cihelper.py` | стадии, политика Trivy, provenance |
-| Release controller | `scripts/bgctl.py`, `scripts/pylib/release.py` | blue-green, gate, откат, отчёт |
+| Release controller | `scripts/bgctl.py`, `scripts/pylib/release.py` | blue-green и канарейка, gate, откат, отчёт (файлы и ConfigMap) |
 | Секреты | `scripts/pylib/secrets.py`, `rotation.py` | SOPS/age, Secret, ротация с перекрытием |
 | Удалённый CD | `.github/workflows/ci.yml` (job deploy), `scripts/remote/deploy-gate.sh` | SSH forced command на постоянном стенде |
 
@@ -155,6 +164,16 @@ stateDiagram-v2
 - **Ready ≠ успешный релиз.** Readiness проверяет только процесс. Бизнес-проверки идут отдельно: в
   preview — напрямую на каждый pod, после переключения — через реальный ingress под нагрузкой.
 
+## 4а. Канареечный релиз
+
+`make canary VERSION=…` проходит те же шаги 1–5 (кандидат в свободном слоте, прямые проверки,
+Prometheus видит кандидата), но вместо переключения Service целиком переводит трафик шагами
+`CANARY_STEPS` через временный взвешенный маршрут Traefik. Каждый шаг проверяется по ответам
+кандидата на пользовательском пути, на 100% — ещё и metrics gate; затем Service `mts-api-active`
+переключается на кандидата, а маршрут снимается. Откат на любом шаге — снятие маршрута: стабильный
+Service всё это время указывал на прежнюю версию. Подробно, с диаграммой и измерениями —
+[`canary.md`](canary.md).
+
 ## 5. Секреты
 
 Секреты генерируются в памяти и сразу шифруются локально через SOPS и age, поэтому открытый текст
@@ -183,10 +202,16 @@ AES-CBC).
 | приложение `/metrics` (scrape каждые 5 с) | `http_requests_total{route,status}`, `http_request_duration_seconds_bucket`, `app_ready`, `app_build_info`, `quote_requests_total` | бизнес-трафик, ошибки, p95, версия и слот |
 | blackbox (каждые 5 с) | `probe_success`, `probe_duration_seconds` | доступность бизнес-метода на пути пользователя |
 | kubelet cAdvisor | `container_cpu_usage_seconds_total`, `container_memory_working_set_bytes` | CPU и RAM pod |
-| Traefik | `traefik_*` | уровень ingress |
+| Traefik (scrape каждые 5 с, protobuf) | `traefik_router_requests_total`, `traefik_router_request_duration_seconds_bucket` и др. | SLI на ingress: ответы, которые получили пользователи, включая 503 при пустом сервисе ([`slo.md`](slo.md)) |
+| портал релизов `/metrics` | `mts_release_decision_timestamp_seconds`, `mts_release_canary_weight` | метки решений контроллера на дашборде SLO, вес канарейки |
 
 Метки `slot`, `version` и `pod` Prometheus берёт из меток pod (relabel). Метка маршрута — шаблон
-пути FastAPI, а не конкретный URL.
+пути FastAPI, а не конкретный URL. Prometheus запущен с `created-timestamp-zero-ingestion`: первые
+приращения новых счётчиков (первые 5xx) не теряются в `rate()`/`increase()`.
+
+Дашборды: «MTS DevOps — демо-API» (здоровье, трафик, ресурсы) и «SLO, бюджет ошибок и релизы».
+Алерты здоровья и SLO — [`runbooks.md`](runbooks.md); общая картина стенда — портал релизов
+([`portal.md`](portal.md)), куда Alertmanager доставляет уведомления.
 
 ## 7. Ограничения стенда и путь к HA
 

@@ -7,13 +7,16 @@
 
 | Уровень | Что проверяет | Где | Как запустить |
 |---|---|---|---|
-| Unit: приложение (26) | Расчёт стоимости и округление, валидация (422), ответы 401/404, состояния Ready/не Ready, детерминированность учебных неисправностей, перечитывание токенов при ротации, кардинальность меток, отсутствие токена в логах | `app/tests/` | `scripts/ci.sh test` (pytest в образе `target=test`, read-only FS, UID 10001) |
+| Unit: приложение (27) | Расчёт стоимости и округление, валидация (422), ответы 401/404, состояния Ready/не Ready, детерминированность учебных неисправностей, перечитывание токенов при ротации, кардинальность меток, отсутствие токена в логах, OpenMetrics по запросу Prometheus | `app/tests/` | `scripts/ci.sh test` (pytest в образе `target=test`, read-only FS, UID 10001) |
 | Unit: gate (17) | Gate — автоматическая проверка релиза по метрикам. Нет данных, NaN, пустой вектор, мало трафика или устаревшие серии → провал. Также проверяются доля ошибок, p95, доля трафика кандидата, ранняя остановка и определение момента переключения | `scripts/tests/test_gate.py` | `scripts/ci.sh test` |
 | Unit: отчёт (1) | Markdown-отчёт о релизе: длинные детали проверок и символ «\|» в сообщениях об ошибках не ломают таблицу | `scripts/tests/test_report.py` | `scripts/ci.sh test` |
+| Unit: канарейка (13) | Шаг 10% и 100% проходит на здоровом трафике; ошибки и медленный кандидат, доля трафика вне ожидаемой, маршрут не применился (нет данных) — провал; ранняя остановка при дефекте на 10%; разбор `CANARY_STEPS` | `scripts/tests/test_canary.py` | `scripts/ci.sh test` |
+| Unit: портал (10) | Состояние и слоты, веса канарейки из маршрута Traefik, вердикт статуса, лента отчётов (новые сверху, битые пропускаются), webhook Alertmanager, экспорт метрик с экранированием меток | `scripts/tests/test_portal.py` | `scripts/ci.sh test` |
 | Правила Prometheus (6 групп) | Алерт пробы проходит pending → firing → resolved. Алерт «нет данных». Доля 5xx с порогом трафика. Нулевой трафик не даёт ложного алерта. p95 по histogram | `observability/tests/rules.test.yml` | `scripts/ci.sh validate` (`promtool test rules`) |
-| Статические проверки | ruff, yamllint, shellcheck, поиск секретов в Git и Trivy fs, `helm lint --strict` и JSON-схемы (тег вместо digest отклоняется), `promtool check config`, `amtool check-config`, проверка дашборда и исключений Trivy | `scripts/ci.sh lint validate` | `make ci` |
-| Интеграция / приёмка (15 сценариев) | Сквозные (E2E) проверки на реальном стенде, список ниже | `scripts/e2e.sh` | `make test-e2e` |
-| Совместимость с ВМ | Путь `make prereqs` → `make doctor` → `make up` → 15 сценариев. Проверен на чистых ВМ GitHub (Ubuntu 22.04 x86_64 и 24.04 aarch64) и в окружениях Ubuntu 22.04/24.04/26.04. Закреплённые sha256 CLI сверяются с официальными файлами checksum (age такие файлы не публикует) | `.github/workflows/compat.yml` | Вручную (workflow_dispatch), раз в неделю и при изменении предпосылок хоста. Итоги — `docs/validation/compat.md` |
+| Правила SLO (3 группы) | Полный отказ: быстрый расход бюджета срабатывает и снимается после восстановления; деградация 8% — только медленный расход; ошибки чужого маршрута не входят в SLI; арифметика бюджета | `observability/tests/slo.test.yml` | `scripts/ci.sh validate` (`promtool test rules`) |
+| Статические проверки | ruff (приложение, скрипты, код портала), yamllint, shellcheck, поиск секретов в Git и Trivy fs, `helm lint --strict` шести чартов и JSON-схемы (тег вместо digest, вес канарейки вне 0–100 и одинаковые слоты отклоняются), `promtool check config`, `amtool check-config`, проверка дашбордов и исключений Trivy | `scripts/ci.sh lint validate` | `make ci` |
+| Интеграция / приёмка (19 сценариев) | Сквозные (E2E) проверки на реальном стенде, список ниже | `scripts/e2e.sh` | `make test-e2e` |
+| Совместимость с ВМ | Путь `make prereqs` → `make doctor` → `make up` → приёмочные сценарии (матрица прогонялась на наборе из 15 сценариев, до появления канарейки). Проверен на чистых ВМ GitHub (Ubuntu 22.04 x86_64 и 24.04 aarch64) и в окружениях Ubuntu 22.04/24.04/26.04. Закреплённые sha256 CLI сверяются с официальными файлами checksum (age такие файлы не публикует) | `.github/workflows/compat.yml` | Вручную (workflow_dispatch), раз в неделю и при изменении предпосылок хоста. Итоги — `docs/validation/compat.md` |
 
 ## Приёмочные сценарии (`make test-e2e`)
 
@@ -27,8 +30,12 @@
 | 6 | `no-metrics` | При остановленном Prometheus релиз получает `rejected` (metrics_unavailable); после сценария Prometheus восстановлен |
 | 7 | `alert` | `MtsApiSyntheticProbeFailing`: pending → firing → Alertmanager получил алерт (маршрут) → resolved |
 | 8 | `rotation-chain` | Новый токен даёт 200, старый — 401 в каждом pod обоих слотов и через ingress. Затем неудачный релиз → откат → отозванный токен по-прежнему даёт 401 |
-| 9 | `security` | Проходят 17 проверок `verify-security` |
+| 9 | `security` | Проходят 19 проверок `verify-security` |
 | 10 | `concurrency` | Во время релиза конкурирующие `rotate-secret` и второй релиз завершаются с кодом 10 и называют держателя блокировки; основной релиз — `promoted` |
+| — | `canary` | Канарейка v5: доля кандидата 10% → 50% → 100%, каждый шаг пройден, metrics gate пройден, Service переключён, маршрут снят → `promoted` |
+| — | `canary-rollback` | Дефект на пользовательском пути: остановка на шаге 10%, маршрут снят → `rolled_back`, восстановление подтверждено |
+| — | `canary-safe` | После канарейки активна v5, `verify` проходит, канареечного маршрута нет |
+| — | `canary-interrupted` | SIGTERM контроллеру на шаге 50%: `make recover` снимает маршрут, пользователи на последнем подтверждённом релизе, `verify` проходит |
 | — | `interrupted` | Контроллер релизов получает SIGTERM в фазе `observing`: блокировка освобождена, фаза сохранена; `make recover` возвращает трафик на последний подтверждённый релиз; `verify` проходит |
 | 11 | `down-up`, `verify-again` | После `make down` контейнеров кластера нет; `make up` снова поднимает рабочий стенд |
 | 12 | удалённый pipeline | Push запускает CI, публикацию и E2E (проверено, `docs/validation/github-actions.md`). Доставка на постоянный стенд **не проверена**: нет хоста |
@@ -47,6 +54,6 @@
 На чистой ВМ с Ubuntu сначала выполните `make prereqs` (пошагово — в `docs/vm-guide.md`).
 
 ```bash
-make up && make test-e2e          # ~15–17 минут вместе с make up; E2E_REBUILD=0 — без финального down/up
+make up && make test-e2e          # ~16–20 минут вместе с make up; E2E_REBUILD=0 — без финального down/up
 E2E_ONLY="release rollback" make test-e2e   # только выбранные сценарии
 ```
