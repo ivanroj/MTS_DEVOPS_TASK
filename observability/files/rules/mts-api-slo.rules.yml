@@ -1,0 +1,118 @@
+# SLO пользовательского API и бюджет ошибок (docs/slo.md).
+#
+# SLI считаются на ingress-контроллере (Traefik): это ответы, которые реально получили
+# пользователи, включая 503 при полном отказе pod (метрики приложения в этот момент молчат).
+# Учитываются сервисы API: стабильный mts-api-active и сервисы слотов (канареечный маршрут
+# делит трафик между ними; взвешенный TraefikService Traefik в метриках отдельно не считает).
+#
+# Демо-профиль: окно SLO — скользящие сутки (хранение метрик стенда — 2 дня). Цели: 99% ответов
+# без 5xx и 99% ответов быстрее 300 мс. Бюджет ошибок — 1% запросов за сутки.
+# Ни одного 5xx — это доля 0, а не «нет данных»: числитель дополняется vector(0); без трафика
+# (знаменатель пуст) SLI остаётся «нет данных» — отсутствие запросов не выдаётся за успех.
+# Алерты — по скорости расхода бюджета (burn rate) на двух окнах, как в SRE Workbook:
+#   быстрый расход: 14,4× на 5m и 1m (≈5% суточного бюджета за 5 минут) — critical;
+#   медленный расход: 6× на 30m и 5m (≈12,5% суточного бюджета за 30 минут) — warning.
+# Проверка: promtool check rules + promtool test rules (observability/tests/slo.test.yml).
+groups:
+  - name: mts-api-slo
+    interval: 15s
+    rules:
+      # --- SLI доступности: доля ответов API с кодом 5xx -----------------------------------
+      - record: mts_api:slo_errors:ratio_rate1m
+        expr: |
+          (sum(rate(traefik_service_requests_total{service=~"mts-app-mts-api-(active|blue|green)-.*",code=~"5.."}[1m])) or vector(0))
+          /
+          sum(rate(traefik_service_requests_total{service=~"mts-app-mts-api-(active|blue|green)-.*"}[1m]))
+      - record: mts_api:slo_errors:ratio_rate5m
+        expr: |
+          (sum(rate(traefik_service_requests_total{service=~"mts-app-mts-api-(active|blue|green)-.*",code=~"5.."}[5m])) or vector(0))
+          /
+          sum(rate(traefik_service_requests_total{service=~"mts-app-mts-api-(active|blue|green)-.*"}[5m]))
+      - record: mts_api:slo_errors:ratio_rate30m
+        expr: |
+          (sum(rate(traefik_service_requests_total{service=~"mts-app-mts-api-(active|blue|green)-.*",code=~"5.."}[30m])) or vector(0))
+          /
+          sum(rate(traefik_service_requests_total{service=~"mts-app-mts-api-(active|blue|green)-.*"}[30m]))
+      - record: mts_api:slo_errors:ratio_rate1h
+        expr: |
+          (sum(rate(traefik_service_requests_total{service=~"mts-app-mts-api-(active|blue|green)-.*",code=~"5.."}[1h])) or vector(0))
+          /
+          sum(rate(traefik_service_requests_total{service=~"mts-app-mts-api-(active|blue|green)-.*"}[1h]))
+      - record: mts_api:slo_errors:ratio_rate1d
+        expr: |
+          (sum(rate(traefik_service_requests_total{service=~"mts-app-mts-api-(active|blue|green)-.*",code=~"5.."}[1d])) or vector(0))
+          /
+          sum(rate(traefik_service_requests_total{service=~"mts-app-mts-api-(active|blue|green)-.*"}[1d]))
+
+      # --- SLI задержки: доля ответов медленнее 300 мс --------------------------------------
+      - record: mts_api:slo_slow:ratio_rate5m
+        expr: |
+          1 - (
+            sum(rate(traefik_service_request_duration_seconds_bucket{service=~"mts-app-mts-api-(active|blue|green)-.*",le="0.3"}[5m]))
+            /
+            sum(rate(traefik_service_request_duration_seconds_count{service=~"mts-app-mts-api-(active|blue|green)-.*"}[5m]))
+          )
+      - record: mts_api:slo_slow:ratio_rate1d
+        expr: |
+          1 - (
+            sum(rate(traefik_service_request_duration_seconds_bucket{service=~"mts-app-mts-api-(active|blue|green)-.*",le="0.3"}[1d]))
+            /
+            sum(rate(traefik_service_request_duration_seconds_count{service=~"mts-app-mts-api-(active|blue|green)-.*"}[1d]))
+          )
+
+      # --- цели, бюджет и скорость его расхода ------------------------------------------------
+      - record: mts_api:slo_availability:objective
+        expr: vector(0.99)
+      - record: mts_api:slo_latency:objective
+        expr: vector(0.99)
+      # Бюджет — 1 − 0,99 = 0,01 доли запросов. 1 — бюджет цел, 0 — израсходован, < 0 — SLO за сутки нарушен
+      - record: mts_api:slo_error_budget:remaining_ratio1d
+        expr: 1 - mts_api:slo_errors:ratio_rate1d / 0.01
+      - record: mts_api:slo_latency_budget:remaining_ratio1d
+        expr: 1 - mts_api:slo_slow:ratio_rate1d / 0.01
+      # во сколько раз быстрее «нормы» (норма — ровно весь бюджет за сутки) тратится бюджет
+      - record: mts_api:slo_burn_rate:1m
+        expr: mts_api:slo_errors:ratio_rate1m / 0.01
+      - record: mts_api:slo_burn_rate:5m
+        expr: mts_api:slo_errors:ratio_rate5m / 0.01
+      - record: mts_api:slo_burn_rate:30m
+        expr: mts_api:slo_errors:ratio_rate30m / 0.01
+      - record: mts_api:slo_burn_rate:1h
+        expr: mts_api:slo_errors:ratio_rate1h / 0.01
+
+  - name: mts-api-slo-alerts
+    interval: 15s
+    rules:
+      # Длинное окно подтверждает, что расход существенный; короткое — что он продолжается
+      # (алерт снимается вскоре после восстановления, а не через 5 минут).
+      - alert: MtsApiErrorBudgetFastBurn
+        expr: |
+          mts_api:slo_burn_rate:5m > 14.4
+          and
+          mts_api:slo_burn_rate:1m > 14.4
+        for: 30s
+        labels:
+          severity: critical
+          service: mts-api
+          slo: availability
+          profile: demo
+        annotations:
+          summary: "Бюджет ошибок API тратится в 14 раз быстрее нормы"
+          description: "На окнах 5 мин и 1 мин 5xx больше 14,4% ответов API: при таком темпе суточный бюджет (1% запросов) закончится примерно за 1 ч 40 мин."
+          runbook_url: "docs/runbooks.md#mtsapierrorbudgetfastburn"
+
+      - alert: MtsApiErrorBudgetSlowBurn
+        expr: |
+          mts_api:slo_burn_rate:30m > 6
+          and
+          mts_api:slo_burn_rate:5m > 6
+        for: 1m
+        labels:
+          severity: warning
+          service: mts-api
+          slo: availability
+          profile: demo
+        annotations:
+          summary: "Бюджет ошибок API тратится в 6 раз быстрее нормы"
+          description: "На окнах 30 мин и 5 мин 5xx больше 6% ответов API: при таком темпе суточный бюджет закончится примерно за 4 часа."
+          runbook_url: "docs/runbooks.md#mtsapierrorbudgetslowburn"

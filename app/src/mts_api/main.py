@@ -11,7 +11,8 @@ from typing import Annotated
 
 from fastapi import FastAPI, Header, Request
 from fastapi.responses import JSONResponse, Response
-from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
+from prometheus_client import REGISTRY
+from prometheus_client.exposition import choose_encoder
 from pydantic import BaseModel, ConfigDict, Field
 
 from .auth import TokenStore, bearer_token
@@ -136,8 +137,11 @@ def create_app(settings: Settings, token_store: TokenStore | None = None) -> Fas
         }
 
     @app.get("/metrics")
-    def metrics() -> Response:
-        return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
+    def metrics(request: Request) -> Response:
+        # Prometheus запрашивает OpenMetrics: в нём у счётчиков есть время создания (_created),
+        # и первые приращения нового ряда (например, первые 5xx) не теряются в rate()/increase().
+        encoder, content_type = choose_encoder(request.headers.get("accept", ""))
+        return Response(encoder(REGISTRY), media_type=content_type)
 
     @app.get("/api/v1/tariffs")
     def list_tariffs() -> dict[str, object]:

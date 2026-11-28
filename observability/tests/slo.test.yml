@@ -1,0 +1,98 @@
+# Unit-тесты правил SLO: promtool test rules observability/tests/slo.test.yml
+# (scripts/ci.sh validate запускает их в закреплённом образе prom/prometheus).
+rule_files:
+  - ../files/rules/mts-api-slo.rules.yml
+
+evaluation_interval: 15s
+
+tests:
+  # Полный отказ API на 3 минуты (5:00–8:00): ingress отвечает 503 на все запросы.
+  # Быстрый расход срабатывает (14,4× на окнах 5m и 1m), после восстановления снимается.
+  - interval: 15s
+    input_series:
+      - series: 'traefik_service_requests_total{service="mts-app-mts-api-active-http@kubernetes",code="200"}'
+        values: '0+10x20 200x11 200+10x20'
+      - series: 'traefik_service_requests_total{service="mts-app-mts-api-active-http@kubernetes",code="503"}'
+        values: '0x20 10+10x11 120x20'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: MtsApiErrorBudgetFastBurn
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: MtsApiErrorBudgetFastBurn
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              service: mts-api
+              slo: availability
+              profile: demo
+            exp_annotations:
+              summary: "Бюджет ошибок API тратится в 14 раз быстрее нормы"
+              description: "На окнах 5 мин и 1 мин 5xx больше 14,4% ответов API: при таком темпе суточный \
+                бюджет (1% запросов) закончится примерно за 1 ч 40 мин."
+              runbook_url: "docs/runbooks.md#mtsapierrorbudgetfastburn"
+      - eval_time: 15m
+        alertname: MtsApiErrorBudgetFastBurn
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: MtsApiErrorBudgetSlowBurn
+        exp_alerts: []
+    promql_expr_test:
+      # сразу после начала отказа короткое окно уже показывает 100× нормы
+      - expr: mts_api:slo_burn_rate:1m
+        eval_time: 7m
+        exp_samples:
+          - labels: 'mts_api:slo_burn_rate:1m'
+            value: 100
+
+  # Умеренная деградация: 8% ответов — 5xx в течение 40 минут. Это 8× нормы: медленный
+  # расход (6×) срабатывает, быстрый (14,4×) — нет.
+  - interval: 1m
+    input_series:
+      - series: 'traefik_service_requests_total{service="mts-app-mts-api-blue-80@kubernetescrd",code="200"}'
+        values: '0+92x40'
+      - series: 'traefik_service_requests_total{service="mts-app-mts-api-blue-80@kubernetescrd",code="500"}'
+        values: '0+8x40'
+    alert_rule_test:
+      - eval_time: 35m
+        alertname: MtsApiErrorBudgetSlowBurn
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: mts-api
+              slo: availability
+              profile: demo
+            exp_annotations:
+              summary: "Бюджет ошибок API тратится в 6 раз быстрее нормы"
+              description: "На окнах 30 мин и 5 мин 5xx больше 6% ответов API: при таком темпе суточный бюджет закончится примерно за 4 часа."
+              runbook_url: "docs/runbooks.md#mtsapierrorbudgetslowburn"
+      - eval_time: 35m
+        alertname: MtsApiErrorBudgetFastBurn
+        exp_alerts: []
+
+  # Арифметика бюджета: здоровый трафик — бюджет цел (1); половина ответов медленнее 300 мс —
+  # бюджет задержки перерасходован в 50 раз (1 − 50 = −49).
+  - interval: 15s
+    input_series:
+      - series: 'traefik_service_requests_total{service="mts-app-mts-api-green-80@kubernetescrd",code="200"}'
+        values: '0+10x40'
+      - series: 'traefik_service_request_duration_seconds_bucket{service="mts-app-mts-api-green-80@kubernetescrd",le="0.3"}'
+        values: '0+5x40'
+      - series: 'traefik_service_request_duration_seconds_count{service="mts-app-mts-api-green-80@kubernetescrd"}'
+        values: '0+10x40'
+    promql_expr_test:
+      - expr: mts_api:slo_error_budget:remaining_ratio1d
+        eval_time: 10m
+        exp_samples:
+          - labels: 'mts_api:slo_error_budget:remaining_ratio1d'
+            value: 1
+      - expr: mts_api:slo_latency_budget:remaining_ratio1d
+        eval_time: 10m
+        exp_samples:
+          - labels: 'mts_api:slo_latency_budget:remaining_ratio1d'
+            value: -49
+      - expr: mts_api:slo_availability:objective
+        eval_time: 10m
+        exp_samples:
+          - labels: 'mts_api:slo_availability:objective'
+            value: 0.99

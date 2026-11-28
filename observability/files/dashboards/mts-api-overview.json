@@ -763,5 +763,20 @@
   ],
   "templating": {
     "list": []
-  }
+  },
+  "links": [
+    {
+      "title": "SLO, бюджет ошибок и релизы",
+      "type": "link",
+      "url": "/d/mts-slo-releases",
+      "icon": "dashboard"
+    },
+    {
+      "title": "Портал релизов",
+      "type": "link",
+      "url": "http://portal.localhost:8080/",
+      "icon": "external link",
+      "targetBlank": true
+    }
+  ]
 }

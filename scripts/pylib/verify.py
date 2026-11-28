@@ -22,6 +22,8 @@ EXPECTED_ALERTS = {
     "MtsApiHighErrorRate",
     "MtsApiHighLatencyP95",
     "MtsApiTargetDown",
+    "MtsApiErrorBudgetFastBurn",
+    "MtsApiErrorBudgetSlowBurn",
 }
 DASHBOARD_UID = "mts-api-overview"
 

@@ -134,6 +134,16 @@ def test_token_rotation_is_picked_up_without_restart(
     assert client.post("/api/v1/quotes", json=QUOTE, headers=new_headers).status_code == 200
 
 
+def test_metrics_negotiate_openmetrics(client: TestClient) -> None:
+    # По умолчанию — текстовый формат Prometheus; по запросу Prometheus — OpenMetrics с _created.
+    plain = client.get("/metrics")
+    assert plain.headers["content-type"].startswith("text/plain")
+    om = client.get("/metrics", headers={"Accept": "application/openmetrics-text; version=1.0.0"})
+    assert om.headers["content-type"].startswith("application/openmetrics-text")
+    assert "# EOF" in om.text
+    assert "http_requests_created" in om.text
+
+
 def test_metrics_use_route_templates(client: TestClient) -> None:
     for tariff_id in ("basic", "smart", "nope-1", "nope-2"):
         client.get(f"/api/v1/tariffs/{tariff_id}")

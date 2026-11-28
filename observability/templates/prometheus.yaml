@@ -148,6 +148,10 @@ spec:
             - --storage.tsdb.retention.size={{ .Values.prometheus.retentionSize }}
             - --web.external-url=http://{{ .Values.hosts.prometheus }}:{{ .Values.ingressPort }}/
             - --web.route-prefix=/
+            # Новый ряд счётчика (например, первые 5xx) получает нулевую точку в момент создания:
+            # иначе rate()/increase() не видят приращений до первого scrape — короткий всплеск
+            # ошибок у свежего ряда пропал бы из SLI и gate (docs/slo.md).
+            - --enable-feature=created-timestamp-zero-ingestion
           ports:
             - name: http
               containerPort: 9090

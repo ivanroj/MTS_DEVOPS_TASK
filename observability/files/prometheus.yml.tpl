@@ -87,7 +87,11 @@ scrape_configs:
       - target_label: __address__
         replacement: blackbox.{{ .Release.Namespace }}.svc:9115
 
+  # Ingress-контроллер: SLI пользовательского API (docs/slo.md) — ответы, которые видят пользователи.
   - job_name: traefik
+    scrape_interval: {{ .Values.prometheus.appScrapeInterval }}
+    # protobuf несёт время создания счётчиков (created timestamp) — см. флаг в templates/prometheus.yaml
+    scrape_protocols: [PrometheusProto, OpenMetricsText1.0.0, PrometheusText0.0.4]
     kubernetes_sd_configs:
       - role: pod
         namespaces:

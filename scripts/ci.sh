@@ -109,9 +109,9 @@ stage_validate() {
   docker run --rm -v "${render}:/etc/prometheus:ro" --entrypoint promtool "${PROMETHEUS_IMAGE}" \
     check config --syntax-only /etc/prometheus/prometheus.yml
   docker run --rm -v "${ROOT_DIR}/observability:/w:ro" --entrypoint promtool "${PROMETHEUS_IMAGE}" \
-    check rules /w/files/rules/mts-api.rules.yml
+    check rules /w/files/rules/mts-api.rules.yml /w/files/rules/mts-api-slo.rules.yml
   docker run --rm -v "${ROOT_DIR}/observability:/w:ro" -w /w/tests --entrypoint promtool "${PROMETHEUS_IMAGE}" \
-    test rules rules.test.yml
+    test rules rules.test.yml slo.test.yml
   docker run --rm -v "${ROOT_DIR}/observability/files:/w:ro" --entrypoint amtool "${ALERTMANAGER_IMAGE}" \
     check-config /w/alertmanager.yml
   "${HELPER[@]}" check-dashboards "${ROOT_DIR}/observability/files/dashboards"

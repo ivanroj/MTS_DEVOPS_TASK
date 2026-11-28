@@ -8,6 +8,9 @@ requires-python = ">=3.13"
 testpaths = ["tests"]
 pythonpath = ["src", "tests"]
 addopts = "-q --strict-markers"
+# Предупреждение тестового клиента FastAPI о будущей замене httpx касается зависимостей тестов,
+# а не кода сервиса; в выводе CI оно выглядело как проблема приложения.
+filterwarnings = ["ignore:Using `httpx` with `starlette.testclient` is deprecated"]
 
 [tool.ruff]
 line-length = 100
