@@ -20,8 +20,14 @@ groups:
     rules:
       # Главный алерт здоровья: бизнес-метод недоступен на пользовательском пути (через ingress).
       # Работает и тогда, когда метрик приложения нет совсем (pod не существуют).
+      # Второе условие — «Prometheus видел экземпляры mts-api за сутки». При первичной установке
+      # мониторинг поднимается раньше приложения: проба честно неуспешна, но сервис ещё не выпущен,
+      # и будить дежурного не о чем. После первого выпуска условие выполнено сутки, поэтому сбой
+      # со всеми pod, остановленными разом (make demo-alert), по-прежнему поднимает алерт.
       - alert: MtsApiSyntheticProbeFailing
-        expr: max by (instance) (probe_success{job="blackbox-api"}) == 0
+        expr: |
+          max by (instance) (probe_success{job="blackbox-api"}) == 0
+          and on () count(count_over_time(up{job="mts-api"}[1d])) > 0
         for: 30s
         labels:
           severity: critical

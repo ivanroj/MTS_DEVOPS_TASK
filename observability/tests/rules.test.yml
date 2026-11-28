@@ -7,10 +7,13 @@ evaluation_interval: 5s
 
 tests:
   # Проба неуспешна с 35 с: до истечения for (30 с) — pending, затем firing, после восстановления — нет алерта.
+  # Экземпляры mts-api Prometheus видел, но с 30 с их нет совсем (все pod остановлены, как в make demo-alert).
   - interval: 5s
     input_series:
       - series: 'probe_success{job="blackbox-api",instance="http://traefik/api/v1/tariffs"}'
         values: '1x6 0x12 1x10'
+      - series: 'up{job="mts-api",pod="mts-api-blue-1"}'
+        values: '1x5'
     alert_rule_test:
       - eval_time: 30s
         alertname: MtsApiSyntheticProbeFailing
@@ -30,6 +33,17 @@ tests:
               summary: "Бизнес-метод каталога недоступен через ingress"
               description: "Синтетическая проба http://traefik/api/v1/tariffs неуспешна дольше 30 с — пользователи получают ошибки."
               runbook_url: "docs/runbooks.md#mtsapisyntheticprobefailing"
+      - eval_time: 120s
+        alertname: MtsApiSyntheticProbeFailing
+        exp_alerts: []
+
+  # Первичная установка: мониторинг уже работает, приложение ещё не выпущено (экземпляров mts-api
+  # Prometheus не видел) — проба неуспешна, но дежурного не будим.
+  - interval: 5s
+    input_series:
+      - series: 'probe_success{job="blackbox-api",instance="http://traefik/api/v1/tariffs"}'
+        values: '0x30'
+    alert_rule_test:
       - eval_time: 120s
         alertname: MtsApiSyntheticProbeFailing
         exp_alerts: []
