@@ -7,6 +7,11 @@
 source "$(dirname "$0")/lib.sh"
 load_env
 
+# Подтверждение — до любых удалений: без него не трогаем и кластер
+if [[ "${PURGE:-0}" == "1" && "${CONFIRM:-}" != "yes" ]]; then
+  die "PURGE=1 удаляет age-ключ и зашифрованные секреты без возможности восстановления; повторите с CONFIRM=yes (ничего не удалено)"
+fi
+
 K3D="${LOCAL_DIR}/bin/k3d"
 if [[ -x "${K3D}" ]] && "${K3D}" cluster get "${CLUSTER_NAME}" >/dev/null 2>&1; then
   log "удаляю k3d-кластер ${CLUSTER_NAME} (вместе с registry ${REGISTRY_NAME})"
@@ -35,7 +40,6 @@ if [[ -n "${images}" ]]; then
 fi
 
 if [[ "${PURGE:-0}" == "1" ]]; then
-  [[ "${CONFIRM:-}" == "yes" ]] || die "PURGE=1 удаляет age-ключ и зашифрованные секреты без возможности восстановления; повторите с CONFIRM=yes"
   rm -rf "${LOCAL_DIR}/secrets" "${LOCAL_DIR}/reports" "${LOCAL_DIR}/artifacts"
   rm -f "${AGE_KEY_FILE}"
   rmdir "$(dirname "${AGE_KEY_FILE}")" 2>/dev/null || true
