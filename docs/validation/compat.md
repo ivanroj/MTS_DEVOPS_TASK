@@ -16,7 +16,7 @@
 
 ## Прогон #5 — commit `a6703da` — все jobs зелёные
 
-Run: https://github.com/mitrcik/MTS_DEVOPS_TASK/actions/runs/38836825406
+Run: https://github.com/ivanroj/MTS_DEVOPS_TASK/actions/runs/38836825406
 
 Повтор всей матрицы после исправлений по независимой перепроверке:
 
@@ -30,7 +30,7 @@ Run: https://github.com/mitrcik/MTS_DEVOPS_TASK/actions/runs/38836825406
 
 ## Прогон #4 — commit `e6bf26c` — все jobs зелёные
 
-Run: https://github.com/mitrcik/MTS_DEVOPS_TASK/actions/runs/38827448022
+Run: https://github.com/ivanroj/MTS_DEVOPS_TASK/actions/runs/38827448022
 
 | Job | Окружение | `make prereqs` | `make up` (с нуля) | Сценарии | Итог |
 |---|---|---|---|---|---|
@@ -63,7 +63,7 @@ Run: https://github.com/mitrcik/MTS_DEVOPS_TASK/actions/runs/38827448022
 
 ## Прогон #3 — commit `0d78b73`
 
-Run: https://github.com/mitrcik/MTS_DEVOPS_TASK/actions/runs/38826688142
+Run: https://github.com/ivanroj/MTS_DEVOPS_TASK/actions/runs/38826688142
 
 | Job | Результат | Что найдено и исправлено |
 |---|---|---|

@@ -3,11 +3,13 @@
 Независимая проверка на чистой ВМ GitHub Actions (GitHub-hosted runner `ubuntu-24.04`) с полным
 доступом в интернет. Это тот же путь, который пройдёт жюри по README: `make doctor` → `make up`.
 Ограничения и обходы среды разработки здесь не действуют.
-Репозиторий: https://github.com/mitrcik/MTS_DEVOPS_TASK, workflow `.github/workflows/ci.yml`.
+Репозиторий: https://github.com/ivanroj/MTS_DEVOPS_TASK, workflow `.github/workflows/ci.yml`.
+Раньше репозиторий принадлежал аккаунту `mitrcik`, поэтому образы прогонов ниже опубликованы как
+`ghcr.io/mitrcik/…`; новые сборки публикуются под текущим владельцем (`ghcr.io/${GITHUB_REPOSITORY,,}`).
 
 ## Прогон #1 — commit `da258dd`, событие `push`, ветка `claude/friendly-ride-7k6cyd`
 
-Run: https://github.com/mitrcik/MTS_DEVOPS_TASK/actions/runs/38818148796
+Run: https://github.com/ivanroj/MTS_DEVOPS_TASK/actions/runs/38818148796
 
 | Job | Результат | Время | Что доказано |
 |---|---|---|---|
@@ -40,7 +42,7 @@ Run: https://github.com/mitrcik/MTS_DEVOPS_TASK/actions/runs/38818148796
 
 ## Прогон #2 — commit `6453a7b` (добавлен сценарий `interrupted`, исправление `--if-absent`)
 
-Run: https://github.com/mitrcik/MTS_DEVOPS_TASK/actions/runs/38819507850
+Run: https://github.com/ivanroj/MTS_DEVOPS_TASK/actions/runs/38819507850
 
 | Job | Результат | Примечание |
 |---|---|---|
@@ -68,7 +70,7 @@ blob-хранилище. Поэтому причину установили ан
 
 ## Прогон #3 — commit `e6a19d1` (recover ждёт переключения на ingress) — все jobs зелёные
 
-Run: https://github.com/mitrcik/MTS_DEVOPS_TASK/actions/runs/38822012480
+Run: https://github.com/ivanroj/MTS_DEVOPS_TASK/actions/runs/38822012480
 
 | Job | Результат | Время | Что доказано |
 |---|---|---|---|
@@ -102,10 +104,10 @@ Run: https://github.com/mitrcik/MTS_DEVOPS_TASK/actions/runs/38822012480
 
 | Run | Commit | Результат |
 |---|---|---|
-| [#6](https://github.com/mitrcik/MTS_DEVOPS_TASK/actions/runs/38826353059) | `4d8a0ff` (make prereqs, arm64, лицензия) | ✅ checks, image, e2e |
-| [#9](https://github.com/mitrcik/MTS_DEVOPS_TASK/actions/runs/38827448057) | `e6bf26c` (инструкция для ВМ, исправления compat) | ✅ checks, image, e2e |
-| [#10](https://github.com/mitrcik/MTS_DEVOPS_TASK/actions/runs/38830873465) | `18eb57e` (документация) | ✅ checks, image, e2e |
-| [#11](https://github.com/mitrcik/MTS_DEVOPS_TASK/actions/runs/38836825455) | `a6703da` (исправления по независимой перепроверке, строгий e2e) | ✅ checks, image, e2e |
+| [#6](https://github.com/ivanroj/MTS_DEVOPS_TASK/actions/runs/38826353059) | `4d8a0ff` (make prereqs, arm64, лицензия) | ✅ checks, image, e2e |
+| [#9](https://github.com/ivanroj/MTS_DEVOPS_TASK/actions/runs/38827448057) | `e6bf26c` (инструкция для ВМ, исправления compat) | ✅ checks, image, e2e |
+| [#10](https://github.com/ivanroj/MTS_DEVOPS_TASK/actions/runs/38830873465) | `18eb57e` (документация) | ✅ checks, image, e2e |
+| [#11](https://github.com/ivanroj/MTS_DEVOPS_TASK/actions/runs/38836825455) | `a6703da` (исправления по независимой перепроверке, строгий e2e) | ✅ checks, image, e2e |
 
 GitHub отменил ожидавшие запуска прогоны #7 и #8 как устаревшие: в группе concurrency ждёт только
 самый новый прогон. Совместимость с другими версиями Ubuntu и arm64 — в [`compat.md`](compat.md).

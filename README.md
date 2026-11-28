@@ -1,7 +1,7 @@
 # DevOps-конвейер: от репозитория до Kubernetes за 3 команды
 
-[![ci](https://github.com/mitrcik/MTS_DEVOPS_TASK/actions/workflows/ci.yml/badge.svg)](https://github.com/mitrcik/MTS_DEVOPS_TASK/actions/workflows/ci.yml)
-[![compat](https://github.com/mitrcik/MTS_DEVOPS_TASK/actions/workflows/compat.yml/badge.svg)](https://github.com/mitrcik/MTS_DEVOPS_TASK/actions/workflows/compat.yml)
+[![ci](https://github.com/ivanroj/MTS_DEVOPS_TASK/actions/workflows/ci.yml/badge.svg)](https://github.com/ivanroj/MTS_DEVOPS_TASK/actions/workflows/ci.yml)
+[![compat](https://github.com/ivanroj/MTS_DEVOPS_TASK/actions/workflows/compat.yml/badge.svg)](https://github.com/ivanroj/MTS_DEVOPS_TASK/actions/workflows/compat.yml)
 
 Команда **«Барни»** · кейс 1 конкурса DevOps МТС.
 
@@ -21,7 +21,7 @@ CI-конвейер, мониторинг и алерты. Каждая нова
 ```bash
 # один раз на чистой Ubuntu: Docker, Python и утилиты
 sudo apt-get update && sudo apt-get install -y git make
-git clone https://github.com/mitrcik/MTS_DEVOPS_TASK.git mts-devops && cd mts-devops
+git clone https://github.com/ivanroj/MTS_DEVOPS_TASK.git mts-devops && cd mts-devops
 make prereqs && newgrp docker
 
 # запуск стенда (3–6 минут при первом запуске)
@@ -212,7 +212,7 @@ flowchart LR
 
 ```bash
 sudo apt-get update && sudo apt-get install -y git make
-git clone https://github.com/mitrcik/MTS_DEVOPS_TASK.git mts-devops && cd mts-devops
+git clone https://github.com/ivanroj/MTS_DEVOPS_TASK.git mts-devops && cd mts-devops
 make prereqs        # Docker + buildx, Python ≥ 3.12, лимиты inotify (спросит пароль sudo)
 newgrp docker       # или выйти из сеанса и войти снова
 make doctor         # проверка готовности; итог — «обязательные проверки пройдены»
@@ -226,7 +226,7 @@ make doctor         # проверка готовности; итог — «об
 ### Три команды
 
 ```bash
-git clone https://github.com/mitrcik/MTS_DEVOPS_TASK.git mts-devops
+git clone https://github.com/ivanroj/MTS_DEVOPS_TASK.git mts-devops
 cd mts-devops
 make up
 ```

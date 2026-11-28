@@ -42,7 +42,7 @@ production.cloudfront.docker.com и другие. Если сеть пропус
 
 ```bash
 sudo apt-get update && sudo apt-get install -y git make
-git clone https://github.com/mitrcik/MTS_DEVOPS_TASK.git mts-devops
+git clone https://github.com/ivanroj/MTS_DEVOPS_TASK.git mts-devops
 cd mts-devops
 make prereqs       # Docker Engine + buildx, Python >= 3.12 с venv, curl, лимиты inotify (спросит пароль sudo)
 newgrp docker      # или выйти из сеанса и войти снова: группа docker должна вступить в силу
