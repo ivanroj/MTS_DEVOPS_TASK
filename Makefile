@@ -89,7 +89,7 @@ credentials: ## Показать учебный пароль Grafana и API-то
 	@$(BGCTL) credentials
 
 .PHONY: test-e2e
-test-e2e: ## Приёмочные сценарии на работающем стенде (долго, ~10-13 мин)
+test-e2e: ## Приёмочные сценарии на работающем стенде (долго, ~9-13 мин)
 	@scripts/e2e.sh
 
 .PHONY: down

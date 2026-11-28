@@ -17,6 +17,40 @@
   Путь жюри без этих обходов проверен в GitHub Actions ([`github-actions.md`](github-actions.md)).
 - Финальный прогон выполнен на чистом закоммиченном дереве: Git SHA `a6703daae18c` без пометки `-dirty`.
 
+## Финальный аудит — 2026-11-28, commit `189ef26`
+
+Новый пользователь ОС без `.local`, ключей и кэшей проекта; свежий `git clone` с GitHub; маршрут из
+README. Хост — та же облачная Ubuntu 24.04.5 (4 vCPU, 15 ГБ RAM, Docker 29.10.0, cgroup v1).
+Особенности среды заданы только параметрами `.env` (D15). Образы Docker были в кэше демона.
+
+| Шаг | Время | Результат |
+|---|---|---|
+| `make prereqs` (через sudo) | 11 с | пакеты на месте, пользователь добавлен в группу `docker` |
+| `make doctor` | 1 с | обязательные проверки пройдены, 1 предупреждение (cgroup v1) |
+| `make up` с нуля | 3 мин 4 с | 64 задачи Ansible без ошибок; v1 в слоте blue |
+| `make verify` / `make verify-security` | < 1 с / 6 с | 14/14 / 17/17 |
+| `make release VERSION=v2` | 66 с | `promoted`; HTTP gate: 245 запросов, 0 ошибок, p95 4,7 мс |
+| `make demo-failure` | 40 с | `rolled_back`: 33,3% неуспешных на 21 запросе → возврат на green |
+| `make demo-not-ready` | 73 с | `rejected` (candidate_not_ready), пользователи на v2 |
+| `make demo-no-metrics` | 22 с | `rejected` (metrics_unavailable), Prometheus восстановлен |
+| `make demo-alert` | 48 с | pending 8 с → firing 38,1 с → Alertmanager 40,2 с → восстановление 44,7 с → resolved 47,8 с |
+| `make rotate-secret` | 2 с | новый токен работает во всех 4 pod, старый отклоняется |
+| `make recover`, `make credentials`, `make status` | < 1 с | прерванных операций нет; учётные данные — только по явной команде |
+| повторный `make up` | 14 с | ключ, секреты и активный релиз прежние; `changed=3`: чарты platform и observability применены заново, токен релизной учётной записи продлён |
+| `make ci` | 16 с | 6 стадий; pytest 26 и unittest 18 пройдены; Trivy: блокирующих 0, секретов 0 |
+| `make test-e2e` | 9 мин 14 с | 15/15 — [`reports/e2e-summary-20261128T144110Z.md`](reports/e2e-summary-20261128T144110Z.md) |
+| `git status` после всех команд | — | рабочее дерево чистое: проект не оставляет файлов вне `.local` |
+
+Что проверено дополнительно:
+
+- стенд пережил перезапуск машины: `make verify` 14/14 примерно через минуту после старта Docker;
+- в файлах и во всей истории Git нет ключей, kubeconfig, `.env` и открытых секретов;
+- 30 Markdown-файлов без битых ссылок и якорей; все упомянутые цели `make` существуют;
+- 6 диаграмм Mermaid рендерятся без ошибок (mermaid 11);
+- версии в README совпадают с `infra/tools/tools.yml`, `versions.env` и lock-файлами;
+- `trivy config` (HIGH/CRITICAL): 2 находки KSV-0056 — права `release-controller` на Service,
+  Ingress и NetworkPolicy; это принятый риск ([`docs/security.md`](../security.md), раздел 4).
+
 ## Финальный приёмочный прогон `make test-e2e` — 2026-10-16 01:45–01:57 UTC
 
 Команда: `make up && make test-e2e`, код возврата 0. Сценарии заняли 11 мин 15 с. Commit `a6703da`
@@ -68,7 +102,7 @@
 |---|---|---|
 | Холодный `make up` на чистом runner GitHub | 3 мин 17 с – 3 мин 40 с (Ubuntu 22.04/24.04, x86_64/arm64) | [`github-actions.md`](github-actions.md), [`compat.md`](compat.md) |
 | `make up` после `make down` (образы в кэше) | 160–170 с | лог `make up`, сценарий down-up |
-| Повторный `make up` на работающем стенде | 20 с, изменений нет | idempotent-up |
+| Повторный `make up` на работающем стенде | 20 с; ключ, секреты и активный релиз прежние | idempotent-up |
 | Релиз с полным CI (`make release`) | 72–85 с, из них решение контроллера 56–57 с | release |
 | Развёртывание → готовность кандидата | 6–7 с | `durations` отчётов |
 | Переключение → новый релиз на ingress | 0,6–0,7 с | `cutover_observed` |
@@ -99,7 +133,7 @@
 | Trivy: `python:3.13-slim-trixie` против `python:3.13-alpine3.24` | 166 находок (44 HIGH без исправления, 52 МБ) против 1 MEDIUM (29 МБ) — выбрана Alpine |
 | Прерванный `helm upgrade` (завершение, подобное SIGKILL) | При следующем запуске просроченная Lease (блокировка стенда в кластере) перехвачена, операция помечена `interrupted`, ревизия `pending-upgrade` откатана к 7, релиз `promoted` |
 | `promtool test rules` | SUCCESS (6 групп) |
-| unit-тесты | pytest 26 passed; unittest 17 OK |
+| unit-тесты | pytest 26 passed; unittest 17 OK (позже добавлен 18-й — отчёт о релизе) |
 
 ## Ошибки, найденные приёмочными сценариями и исправленные
 
