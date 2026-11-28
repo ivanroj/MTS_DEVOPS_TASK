@@ -1,9 +1,10 @@
 # SLO пользовательского API и бюджет ошибок (docs/slo.md).
 #
-# SLI считаются на ingress-контроллере (Traefik): это ответы, которые реально получили
-# пользователи, включая 503 при полном отказе pod (метрики приложения в этот момент молчат).
-# Учитываются сервисы API: стабильный mts-api-active и сервисы слотов (канареечный маршрут
-# делит трафик между ними; взвешенный TraefikService Traefik в метриках отдельно не считает).
+# SLI считаются на ingress-контроллере (Traefik) по метрикам маршрутов API (router mts-app-mts-api*:
+# основной Ingress и канареечный IngressRoute). Это ответы, которые реально получили пользователи,
+# включая 503, которые Traefik отдаёт сам, когда у сервиса нет ни одного pod: метрики приложения и
+# метрики сервисов Traefik такие ответы не видят. Метки маршрутов включает HelmChartConfig k3s
+# (infra/ansible/roles/cluster/files/traefik-config.yaml).
 #
 # Демо-профиль: окно SLO — скользящие сутки (хранение метрик стенда — 2 дня). Цели: 99% ответов
 # без 5xx и 99% ответов быстрее 300 мс. Бюджет ошибок — 1% запросов за сутки.
@@ -20,44 +21,44 @@ groups:
       # --- SLI доступности: доля ответов API с кодом 5xx -----------------------------------
       - record: mts_api:slo_errors:ratio_rate1m
         expr: |
-          (sum(rate(traefik_service_requests_total{service=~"mts-app-mts-api-(active|blue|green)-.*",code=~"5.."}[1m])) or vector(0))
+          (sum(rate(traefik_router_requests_total{router=~"mts-app-mts-api.*",code=~"5.."}[1m])) or vector(0))
           /
-          sum(rate(traefik_service_requests_total{service=~"mts-app-mts-api-(active|blue|green)-.*"}[1m]))
+          sum(rate(traefik_router_requests_total{router=~"mts-app-mts-api.*"}[1m]))
       - record: mts_api:slo_errors:ratio_rate5m
         expr: |
-          (sum(rate(traefik_service_requests_total{service=~"mts-app-mts-api-(active|blue|green)-.*",code=~"5.."}[5m])) or vector(0))
+          (sum(rate(traefik_router_requests_total{router=~"mts-app-mts-api.*",code=~"5.."}[5m])) or vector(0))
           /
-          sum(rate(traefik_service_requests_total{service=~"mts-app-mts-api-(active|blue|green)-.*"}[5m]))
+          sum(rate(traefik_router_requests_total{router=~"mts-app-mts-api.*"}[5m]))
       - record: mts_api:slo_errors:ratio_rate30m
         expr: |
-          (sum(rate(traefik_service_requests_total{service=~"mts-app-mts-api-(active|blue|green)-.*",code=~"5.."}[30m])) or vector(0))
+          (sum(rate(traefik_router_requests_total{router=~"mts-app-mts-api.*",code=~"5.."}[30m])) or vector(0))
           /
-          sum(rate(traefik_service_requests_total{service=~"mts-app-mts-api-(active|blue|green)-.*"}[30m]))
+          sum(rate(traefik_router_requests_total{router=~"mts-app-mts-api.*"}[30m]))
       - record: mts_api:slo_errors:ratio_rate1h
         expr: |
-          (sum(rate(traefik_service_requests_total{service=~"mts-app-mts-api-(active|blue|green)-.*",code=~"5.."}[1h])) or vector(0))
+          (sum(rate(traefik_router_requests_total{router=~"mts-app-mts-api.*",code=~"5.."}[1h])) or vector(0))
           /
-          sum(rate(traefik_service_requests_total{service=~"mts-app-mts-api-(active|blue|green)-.*"}[1h]))
+          sum(rate(traefik_router_requests_total{router=~"mts-app-mts-api.*"}[1h]))
       - record: mts_api:slo_errors:ratio_rate1d
         expr: |
-          (sum(rate(traefik_service_requests_total{service=~"mts-app-mts-api-(active|blue|green)-.*",code=~"5.."}[1d])) or vector(0))
+          (sum(rate(traefik_router_requests_total{router=~"mts-app-mts-api.*",code=~"5.."}[1d])) or vector(0))
           /
-          sum(rate(traefik_service_requests_total{service=~"mts-app-mts-api-(active|blue|green)-.*"}[1d]))
+          sum(rate(traefik_router_requests_total{router=~"mts-app-mts-api.*"}[1d]))
 
       # --- SLI задержки: доля ответов медленнее 300 мс --------------------------------------
       - record: mts_api:slo_slow:ratio_rate5m
         expr: |
           1 - (
-            sum(rate(traefik_service_request_duration_seconds_bucket{service=~"mts-app-mts-api-(active|blue|green)-.*",le="0.3"}[5m]))
+            sum(rate(traefik_router_request_duration_seconds_bucket{router=~"mts-app-mts-api.*",le="0.3"}[5m]))
             /
-            sum(rate(traefik_service_request_duration_seconds_count{service=~"mts-app-mts-api-(active|blue|green)-.*"}[5m]))
+            sum(rate(traefik_router_request_duration_seconds_count{router=~"mts-app-mts-api.*"}[5m]))
           )
       - record: mts_api:slo_slow:ratio_rate1d
         expr: |
           1 - (
-            sum(rate(traefik_service_request_duration_seconds_bucket{service=~"mts-app-mts-api-(active|blue|green)-.*",le="0.3"}[1d]))
+            sum(rate(traefik_router_request_duration_seconds_bucket{router=~"mts-app-mts-api.*",le="0.3"}[1d]))
             /
-            sum(rate(traefik_service_request_duration_seconds_count{service=~"mts-app-mts-api-(active|blue|green)-.*"}[1d]))
+            sum(rate(traefik_router_request_duration_seconds_count{router=~"mts-app-mts-api.*"}[1d]))
           )
 
       # --- цели, бюджет и скорость его расхода ------------------------------------------------

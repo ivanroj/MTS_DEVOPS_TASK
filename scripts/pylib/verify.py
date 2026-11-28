@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import math
 import re
 import secrets as pysecrets
 import time
@@ -26,6 +27,7 @@ EXPECTED_ALERTS = {
     "MtsApiErrorBudgetSlowBurn",
 }
 DASHBOARD_UID = "mts-api-overview"
+SLO_DASHBOARD_UID = "mts-slo-releases"
 
 
 class Checklist:
@@ -112,6 +114,12 @@ def verify(cfg: Config, wait_targets: float = 90) -> int:
         )
         probe = prom.scalar('min(probe_success{job="blackbox-api"})')
         c.add("синтетическая проба бизнес-метода", probe == 1, f"probe_success={probe}")
+        budget = prom.scalar("mts_api:slo_error_budget:remaining_ratio1d")
+        c.add(
+            "SLO: бюджет ошибок за сутки считается (SLI на ingress)",
+            budget is not None and not math.isnan(budget),
+            "нет данных" if budget is None else f"остаток {budget:.1%}",
+        )
         active_alerts = [a["labels"]["alertname"] for a in prom.alerts() if a["state"] == "firing"]
         if active_alerts:
             warn(f"активные алерты: {active_alerts}")
@@ -132,6 +140,18 @@ def verify(cfg: Config, wait_targets: float = 90) -> int:
     )
     ds = request("GET", base + "/api/datasources/uid/prometheus/health", headers=auth)
     c.add("datasource Prometheus в Grafana", ds.status == 200 and ds.json().get("status") == "OK", f"HTTP {ds.status}")
+    sd = request("GET", base + f"/api/dashboards/uid/{SLO_DASHBOARD_UID}", headers=auth)
+    slo_panels = len(sd.json().get("dashboard", {}).get("panels", [])) if sd.status == 200 else 0
+    c.add("дашборд «SLO и релизы» provisioned", sd.status == 200, f"HTTP {sd.status}, панелей: {slo_panels}")
+    pt = request("GET", base + "/api/overview", headers={"Host": "portal.localhost"})
+    overview = pt.json() if pt.status == 200 else {}
+    problems = overview.get("errors") or []
+    c.add(
+        "портал релизов: сводка из Kubernetes API, Prometheus и Alertmanager",
+        pt.status == 200 and not problems,
+        f"HTTP {pt.status}, «{(overview.get('status') or {}).get('text', '—')}»"
+        + (f"; недоступно: {problems}" if problems else ""),
+    )
 
     print()
     print(f"verify: {len(c.items) - c.failed}/{len(c.items)} проверок пройдено")
@@ -296,6 +316,24 @@ def verify_security(cfg: Config) -> int:
         can("get", "nodes") == "no" and can("create", "clusterroles") == "no",
     )
     c.add("deploy SA: нет exec в pod", can("create", "pods/exec") == "no")
+
+    # Портал релизов: только чтение состояния релизов, без Secret и без изменения нагрузок
+    portal_sa = f"--as=system:serviceaccount:{cfg.monitoring_namespace}:portal"
+
+    def portal_can(*args: str) -> str:
+        return admin.kubectl("auth", "can-i", *args, portal_sa, check=False).stdout.strip()
+
+    c.add(
+        "портал: читает состояние релизов, но не меняет его",
+        portal_can("get", "configmaps/mts-api-release-state") == "yes"
+        and portal_can("update", "configmaps/mts-api-release-state") == "no",
+    )
+    c.add(
+        "портал: не читает Secret, не меняет нагрузки, нет exec",
+        portal_can("get", "secrets") == "no"
+        and portal_can("patch", "deployments") == "no"
+        and portal_can("create", "pods/exec") == "no",
+    )
 
     # Secrets at rest (k3s secrets-encryption) — локальный профиль k3d
     node = f"k3d-{cfg.cluster}-server-0"

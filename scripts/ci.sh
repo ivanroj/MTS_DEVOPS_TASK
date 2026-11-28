@@ -58,6 +58,9 @@ stage_lint() {
   stage_begin lint
   "${LOCAL_DIR}/venv/bin/ruff" check "${ROOT_DIR}/app" "${ROOT_DIR}/scripts"
   "${LOCAL_DIR}/venv/bin/ruff" format --check "${ROOT_DIR}/app" "${ROOT_DIR}/scripts"
+  # код портала лежит в чарте (charts/portal/files) — те же правила, что у scripts
+  "${LOCAL_DIR}/venv/bin/ruff" check --config "${ROOT_DIR}/scripts/ruff.toml" "${ROOT_DIR}/charts/portal/files"
+  "${LOCAL_DIR}/venv/bin/ruff" format --check --config "${ROOT_DIR}/scripts/ruff.toml" "${ROOT_DIR}/charts/portal/files"
   (cd "${ROOT_DIR}" && "${LOCAL_DIR}/venv/bin/yamllint" -c .yamllint.yml .)
   docker run --rm -v "${ROOT_DIR}:/src:ro" -w /src "${SHELLCHECK_IMAGE}" -x -P SCRIPTDIR -S warning \
     scripts/*.sh scripts/remote/*.sh
@@ -86,6 +89,7 @@ stage_validate() {
   helm lint --strict "${ROOT_DIR}/charts/app" -f "${ROOT_DIR}/charts/app/ci/lint-values.yaml"
   helm lint --strict "${ROOT_DIR}/charts/traffic" -f "${ROOT_DIR}/charts/traffic/ci/lint-values.yaml"
   helm lint --strict "${ROOT_DIR}/charts/canary" -f "${ROOT_DIR}/charts/canary/ci/lint-values.yaml"
+  helm lint --strict "${ROOT_DIR}/charts/portal" -f "${ROOT_DIR}/charts/portal/ci/lint-values.yaml"
   helm lint --strict "${ROOT_DIR}/charts/platform"
   helm lint --strict "${ROOT_DIR}/observability"
   # схема values не пропускает тег вместо digest и неизвестный слот

@@ -1,0 +1,12 @@
+# Код и статика портала из files/ (ключи без «/» — файлы монтируются в один каталог).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: portal-files
+  labels:
+    {{- include "portal.labels" . | nindent 4 }}
+data:
+{{- range $path, $_ := .Files.Glob "files/*" }}
+  {{ base $path }}: |-
+{{ $.Files.Get $path | indent 4 }}
+{{- end }}

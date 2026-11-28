@@ -31,7 +31,34 @@
   changed_when: true
   timeout: 720
 
-- name: UI наблюдаемости отвечают через ingress
+- name: Портал релизов portal.localhost (charts/portal, только чтение)
+  ansible.builtin.command:
+    argv:
+      - "{{ bin_dir }}/helm"
+      - --kubeconfig
+      - "{{ admin_kubeconfig }}"
+      - upgrade
+      - --install
+      - mts-portal
+      - "{{ project_dir }}/charts/portal"
+      - --namespace
+      - monitoring
+      - --wait
+      - --timeout
+      - 300s
+      - --history-max
+      - "5"
+      - --set-string
+      - "image={{ python_image }}"
+      - --set
+      - "ingressPort={{ ingress_port }}"
+      - --set-string
+      - "standName={{ cluster_name }}"
+  register: portal_helm
+  changed_when: true
+  timeout: 420
+
+- name: UI наблюдаемости и портал отвечают через ingress
   ansible.builtin.command:
     cmd: "{{ bgctl }} wait-observability --timeout 300"
   changed_when: false

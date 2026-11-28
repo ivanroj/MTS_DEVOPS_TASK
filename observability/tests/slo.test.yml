@@ -10,10 +10,13 @@ tests:
   # Быстрый расход срабатывает (14,4× на окнах 5m и 1m), после восстановления снимается.
   - interval: 15s
     input_series:
-      - series: 'traefik_service_requests_total{service="mts-app-mts-api-active-http@kubernetes",code="200"}'
+      - series: 'traefik_router_requests_total{router="mts-app-mts-api@kubernetes",service="mts-app-mts-api-active-http@kubernetes",code="200"}'
         values: '0+10x20 200x11 200+10x20'
-      - series: 'traefik_service_requests_total{service="mts-app-mts-api-active-http@kubernetes",code="503"}'
+      - series: 'traefik_router_requests_total{router="mts-app-mts-api@kubernetes",service="mts-app-mts-api-active-http@kubernetes",code="503"}'
         values: '0x20 10+10x11 120x20'
+      # чужой маршрут (Grafana) с ошибками в SLI API не входит
+      - series: 'traefik_router_requests_total{router="monitoring-grafana-1@kubernetes",service="monitoring-grafana-3000@kubernetes",code="502"}'
+        values: '0+50x52'
     alert_rule_test:
       - eval_time: 4m
         alertname: MtsApiErrorBudgetFastBurn
@@ -49,9 +52,9 @@ tests:
   # расход (6×) срабатывает, быстрый (14,4×) — нет.
   - interval: 1m
     input_series:
-      - series: 'traefik_service_requests_total{service="mts-app-mts-api-blue-80@kubernetescrd",code="200"}'
+      - series: 'traefik_router_requests_total{router="mts-app-mts-api-canary-1a2b3c@kubernetescrd",service="mts-app-mts-api-canary@kubernetescrd",code="200"}'
         values: '0+92x40'
-      - series: 'traefik_service_requests_total{service="mts-app-mts-api-blue-80@kubernetescrd",code="500"}'
+      - series: 'traefik_router_requests_total{router="mts-app-mts-api-canary-1a2b3c@kubernetescrd",service="mts-app-mts-api-canary@kubernetescrd",code="500"}'
         values: '0+8x40'
     alert_rule_test:
       - eval_time: 35m
@@ -74,11 +77,11 @@ tests:
   # бюджет задержки перерасходован в 50 раз (1 − 50 = −49).
   - interval: 15s
     input_series:
-      - series: 'traefik_service_requests_total{service="mts-app-mts-api-green-80@kubernetescrd",code="200"}'
+      - series: 'traefik_router_requests_total{router="mts-app-mts-api@kubernetes",service="mts-app-mts-api-active-http@kubernetes",code="200"}'
         values: '0+10x40'
-      - series: 'traefik_service_request_duration_seconds_bucket{service="mts-app-mts-api-green-80@kubernetescrd",le="0.3"}'
+      - series: 'traefik_router_request_duration_seconds_bucket{router="mts-app-mts-api@kubernetes",le="0.3"}'
         values: '0+5x40'
-      - series: 'traefik_service_request_duration_seconds_count{service="mts-app-mts-api-green-80@kubernetescrd"}'
+      - series: 'traefik_router_request_duration_seconds_count{router="mts-app-mts-api@kubernetes"}'
         values: '0+10x40'
     promql_expr_test:
       - expr: mts_api:slo_error_budget:remaining_ratio1d

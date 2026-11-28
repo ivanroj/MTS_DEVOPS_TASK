@@ -68,6 +68,31 @@
   delay: 5
   changed_when: false
 
+- name: Traefik — метрики маршрутов для SLO (HelmChartConfig k3s)
+  ansible.builtin.command:
+    cmd: "{{ kubectl_admin }} apply -f {{ role_path }}/files/traefik-config.yaml"
+  register: traefik_config
+  changed_when: "'unchanged' not in traefik_config.stdout"
+
+- name: Traefik перезапущен с метками маршрутов в метриках
+  ansible.builtin.command:
+    argv:
+      - "{{ bin_dir }}/kubectl"
+      - --kubeconfig
+      - "{{ admin_kubeconfig }}"
+      - --namespace
+      - kube-system
+      - get
+      - deployment
+      - traefik
+      - -o
+      - "jsonpath={.spec.template.spec.containers[0].args}"
+  register: traefik_args
+  until: "'addRoutersLabels=true' in traefik_args.stdout"
+  retries: 60
+  delay: 5
+  changed_when: false
+
 - name: Traefik готов
   ansible.builtin.command:
     cmd: "{{ kubectl_admin }} -n kube-system rollout status deployment/traefik --timeout=300s"

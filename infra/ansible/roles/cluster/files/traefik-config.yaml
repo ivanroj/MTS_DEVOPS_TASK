@@ -1,0 +1,13 @@
+# Настройка встроенного в k3s Traefik (штатный механизм k3s — HelmChartConfig).
+# Метки маршрутов в метриках Prometheus нужны SLI (observability/files/rules/mts-api-slo.rules.yml):
+# только метрики маршрутов видят 503, которые Traefik отдаёт сам, когда у сервиса нет ни одного pod.
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: traefik
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    metrics:
+      prometheus:
+        addRoutersLabels: true

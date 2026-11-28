@@ -113,3 +113,8 @@ scrape_configs:
   - job_name: grafana
     static_configs:
       - targets: ["grafana.{{ .Release.Namespace }}.svc:3000"]
+
+  # Портал релизов (charts/portal): время решений контроллера (метки Grafana) и вес канарейки.
+  - job_name: portal
+    static_configs:
+      - targets: ["portal.{{ .Release.Namespace }}.svc:8080"]

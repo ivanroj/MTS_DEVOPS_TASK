@@ -198,7 +198,20 @@
             ]
           },
           "noValue": "нет данных",
-          "decimals": 1
+          "decimals": 1,
+          "mappings": [
+            {
+              "type": "range",
+              "options": {
+                "from": -1000000000000.0,
+                "to": 0,
+                "result": {
+                  "text": "исчерпан",
+                  "color": "red"
+                }
+              }
+            }
+          ]
         },
         "overrides": []
       },
@@ -514,6 +527,7 @@
             },
             "showPoints": "never",
             "spanNulls": true,
+            "axisSoftMax": 20,
             "thresholdsStyle": {
               "mode": "line"
             }
@@ -597,6 +611,7 @@
             },
             "showPoints": "never",
             "spanNulls": true,
+            "axisSoftMax": 0.05,
             "thresholdsStyle": {
               "mode": "line"
             }
@@ -771,6 +786,8 @@
             },
             "showPoints": "never",
             "spanNulls": true,
+            "axisSoftMin": 0,
+            "axisSoftMax": 1,
             "thresholdsStyle": {
               "mode": "line"
             }

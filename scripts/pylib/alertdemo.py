@@ -33,6 +33,7 @@ def run_demo(cfg: Config, timeout: float = 240) -> int:
     am = Alertmanager(cfg.ingress_url)
     rid = f"{utcnow():%Y%m%dt%H%M%S}z"
     report = Report("alert-demo", rid, cfg.reports_dir)
+    report.publish_to(kube)
     report.set("alert", ALERT)
     marks: dict[str, float] = {}
     try:

@@ -1,0 +1,19 @@
+# Образ задаётся из versions.env (PYTHON_IMAGE) — тот же закреплённый базовый образ, что у приложения.
+image: docker.io/library/python:3.13-alpine3.24
+appNamespace: mts-app
+standName: mts-devops
+ingressPort: 8080
+host: portal.localhost
+hosts:
+  grafana: grafana.localhost
+  prometheus: prometheus.localhost
+  alertmanager: alertmanager.localhost
+resources:
+  requests: {cpu: 10m, memory: 32Mi}
+  limits: {cpu: 300m, memory: 128Mi}
+networkPolicy:
+  enabled: true
+  # API-сервер k3s: Service kubernetes (10.43.0.1:443) после DNAT — адрес узла :6443
+  apiServer:
+    serviceCIDR: 10.43.0.1/32
+    port: 6443

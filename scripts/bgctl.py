@@ -94,6 +94,7 @@ def cmd_wait_observability(cfg: Config, args: argparse.Namespace) -> int:
         "prometheus": ("prometheus.localhost", "/-/ready"),
         "alertmanager": ("alertmanager.localhost", "/-/ready"),
         "grafana": ("grafana.localhost", "/api/health"),
+        "portal": ("portal.localhost", "/healthz"),
     }
     pending = dict(checks)
     while pending and time.time() < deadline:

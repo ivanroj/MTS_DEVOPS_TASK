@@ -1,0 +1,10 @@
+apiVersion: v2
+name: mts-portal
+description: >-
+  Портал релизов стенда (portal.localhost): живая сводка из Kubernetes API (только чтение),
+  Prometheus и Alertmanager — слоты и версии, ход канарейки, SLO и бюджет ошибок, лента решений
+  с отчётами, алерты и уведомления дежурным (webhook Alertmanager). Код — files/, стандартная
+  библиотека Python на закреплённом образе python, без собственной сборки образа.
+type: application
+version: 1.0.0
+appVersion: "portal"

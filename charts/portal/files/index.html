@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Портал релизов · MTS DevOps</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="portal.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <div class="mark" aria-hidden="true"><span></span><span></span><span></span></div>
+      <div>
+        <h1>Портал релизов</h1>
+        <div class="sub">стенд <b id="stand">—</b> · команда «Барни»</div>
+      </div>
+    </div>
+    <div class="top-right">
+      <div id="status" class="status status-unknown"><i></i><span>Загрузка…</span></div>
+      <div class="updated">обновлено <span id="updated">—</span></div>
+    </div>
+  </header>
+
+  <nav class="links" id="links" aria-label="Инструменты стенда"></nav>
+
+  <div id="errors" class="errors" hidden></div>
+
+  <main>
+    <section class="cards">
+      <article class="card" id="card-live">
+        <h2>Пользователей обслуживает</h2>
+        <div class="big" id="live-version">—</div>
+        <div class="row-chips" id="live-chips"></div>
+        <div class="meta" id="live-meta"></div>
+      </article>
+      <article class="card" id="card-standby">
+        <h2>Резервный слот</h2>
+        <div class="big muted" id="standby-version">—</div>
+        <div class="row-chips" id="standby-chips"></div>
+        <div class="meta" id="standby-meta"></div>
+      </article>
+      <article class="card" id="card-canary">
+        <h2>Канареечный релиз</h2>
+        <div id="canary-body"></div>
+      </article>
+      <article class="card" id="card-slo">
+        <h2>SLO за сутки <span class="hint">цель 99%</span></h2>
+        <div class="big" id="slo-availability">—</div>
+        <div class="meta">доступность API на ingress</div>
+        <div class="budget">
+          <div class="budget-head"><span>бюджет ошибок</span><b id="slo-budget">—</b></div>
+          <div class="bar"><div id="slo-budget-bar"></div></div>
+        </div>
+        <div class="meta" id="slo-burn"></div>
+      </article>
+    </section>
+
+    <section class="tiles" id="tiles"></section>
+
+    <section class="charts">
+      <article class="panel">
+        <header><h2>Трафик по слотам</h2><span class="hint">запросов/с, 15 минут</span></header>
+        <svg id="chart-traffic" class="chart" viewBox="0 0 600 220" preserveAspectRatio="none" role="img"
+             aria-label="График трафика по слотам"></svg>
+        <div class="legend" id="legend-traffic"></div>
+      </article>
+      <article class="panel">
+        <header><h2>Ошибки и расход бюджета</h2><span class="hint">15 минут</span></header>
+        <svg id="chart-errors" class="chart" viewBox="0 0 600 220" preserveAspectRatio="none" role="img"
+             aria-label="График ошибок и скорости расхода бюджета"></svg>
+        <div class="legend" id="legend-errors"></div>
+      </article>
+    </section>
+
+    <section class="columns">
+      <article class="panel wide">
+        <header><h2>Лента решений</h2><span class="hint">из состояния релизов и отчётов в кластере</span></header>
+        <ol class="timeline" id="timeline"></ol>
+      </article>
+      <div class="stack">
+        <article class="panel">
+          <header><h2>Активные алерты</h2><span class="hint">Alertmanager</span></header>
+          <ul class="alerts" id="alerts"></ul>
+        </article>
+        <article class="panel">
+          <header><h2>Уведомления дежурным</h2><span class="hint">webhook Alertmanager → портал</span></header>
+          <ul class="notifications" id="notifications"></ul>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    Данные: Kubernetes API (только чтение), Prometheus, Alertmanager · обновление каждые 2 с ·
+    отчёты: ConfigMap <code>mts-api-release-reports</code>, <code>make status</code>, <code>.local/reports/</code>
+  </footer>
+
+  <div class="modal" id="modal" hidden>
+    <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <button class="close" id="modal-close" aria-label="Закрыть">×</button>
+      <div id="modal-body"></div>
+    </div>
+  </div>
+  <script src="portal.js"></script>
+</body>
+</html>

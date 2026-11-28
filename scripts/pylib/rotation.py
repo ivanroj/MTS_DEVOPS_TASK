@@ -102,6 +102,7 @@ def rotate(cfg: Config) -> int:
     kube = Kube(cfg.deploy_kubeconfig, cfg.namespace)
     rid = f"{utcnow():%Y%m%dt%H%M%S}z"
     report = Report("rotation", rid, cfg.reports_dir)
+    report.publish_to(kube)
     report.set("strategy", "overlap: новый и старый токен действуют одновременно до подтверждения во всех pod")
     try:
         with StandLock(kube, f"rotate-secret/{rid}", wait_seconds=cfg.num("LOCK_WAIT_SECONDS", 0)) as lock:

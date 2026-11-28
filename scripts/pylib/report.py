@@ -1,7 +1,8 @@
 """Отчёт о релизе: JSON (машиночитаемый) и краткий Markdown.
 
 Все значения берутся из фактического выполнения; секретов в отчёте нет
-(токены представлены только отпечатком SHA-256).
+(токены представлены только отпечатком SHA-256). Копия JSON публикуется в ConfigMap
+кластера (последние REPORTS_KEEP отчётов) — её показывает портал релизов.
 """
 
 from __future__ import annotations
@@ -9,7 +10,11 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from .common import iso, utcnow
+from .common import iso, utcnow, warn
+
+REPORTS_CM = "mts-api-release-reports"
+REPORTS_KEEP = 20
+REPORTS_MAX_BYTES = 900_000  # предел ConfigMap — 1 МиБ
 
 
 class Report:
@@ -25,6 +30,11 @@ class Report:
             "timeline": [],
             "checks": {},
         }
+        self._kube = None
+
+    def publish_to(self, kube) -> None:
+        """Опубликовать итоговый отчёт и в кластер (ConfigMap REPORTS_CM в namespace kube)."""
+        self._kube = kube
 
     def event(self, name: str, **fields) -> None:
         self.data["timeline"].append({"at": iso(utcnow()), "event": name, **fields})
@@ -47,7 +57,45 @@ class Report:
         md_path.write_text(render_markdown(self.data), encoding="utf-8")
         latest = self.out_dir / f"latest-{self.data['kind']}.json"
         latest.write_text(json_path.read_text(encoding="utf-8"), encoding="utf-8")
+        if self._kube is not None:
+            try:
+                publish_report(self._kube, self.data)
+            except (RuntimeError, OSError, ValueError) as exc:  # удобство портала; решение от неё не зависит
+                warn(f"отчёт не опубликован в кластере ({REPORTS_CM}): {str(exc)[:200]}")
         return json_path, md_path
+
+
+def _finished_at(raw: str) -> str:
+    try:
+        return json.loads(raw).get("finished_at") or ""
+    except ValueError:
+        return ""
+
+
+def publish_report(kube, data: dict, keep: int = REPORTS_KEEP) -> None:
+    """Добавить отчёт в ConfigMap и оставить keep самых новых (оптимистичная блокировка)."""
+    key = f"{data['kind']}-{data['id']}.json"
+    for _ in range(3):
+        cm = kube.get_json("configmap", REPORTS_CM)
+        entries = dict((cm or {}).get("data") or {})
+        entries[key] = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+        ordered = sorted(entries, key=lambda k: _finished_at(entries[k]), reverse=True)[:keep]
+        while len(ordered) > 1 and sum(len(k) + len(entries[k].encode()) for k in ordered) > REPORTS_MAX_BYTES:
+            ordered.pop()
+        meta: dict = {
+            "name": REPORTS_CM,
+            "namespace": kube.namespace,
+            "labels": {"app.kubernetes.io/part-of": "mts-devops", "app.kubernetes.io/component": "release-reports"},
+        }
+        if cm:
+            meta["resourceVersion"] = cm["metadata"]["resourceVersion"]
+        body = {"apiVersion": "v1", "kind": "ConfigMap", "metadata": meta, "data": {k: entries[k] for k in ordered}}
+        proc = kube.kubectl("replace" if cm else "create", "-f", "-", input_text=json.dumps(body), check=False)
+        if proc.returncode == 0:
+            return
+        if "Conflict" not in proc.stderr and "AlreadyExists" not in proc.stderr:
+            raise RuntimeError(proc.stderr.strip()[-300:])
+    raise RuntimeError("ConfigMap отчётов изменялся параллельно — три попытки не удались")
 
 
 def _fmt(value) -> str:
@@ -80,7 +128,7 @@ def render_markdown(d: dict) -> str:
         f"- Переключение: {_fmt(d.get('switched_at'))}",
         f"- Завершение: {d['finished_at']}",
     ]
-    if d.get("strategy"):
+    if d.get("kind") == "release" and d.get("strategy") in ("canary", "bluegreen"):
         lines.append(f"- Стратегия: {'канарейка' if d['strategy'] == 'canary' else 'blue-green'}")
     if d.get("durations"):
         lines.append(f"- Длительности, с: {_fmt(d['durations'])}")

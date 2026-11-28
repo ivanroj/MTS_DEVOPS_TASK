@@ -163,6 +163,7 @@ class ReleaseController:
         else:
             self.release_id = f"{artifact.version}-{stamp}".lower()
             self.report = Report("release", self.release_id, cfg.reports_dir)
+        self.report.publish_to(self.kube)
         self.lock: StandLock | None = None
         self.token = ""
         self._t0 = time.time()

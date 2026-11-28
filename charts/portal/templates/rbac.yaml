@@ -1,0 +1,52 @@
+# Портал только читает: состояние и отчёты релизов (по именам), Deployment/Pod слотов,
+# стабильный Service и канареечный маршрут. Ни Secret, ни запись, ни другие namespace.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: portal
+  labels:
+    {{- include "portal.labels" . | nindent 4 }}
+automountServiceAccountToken: true
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: portal-read
+  namespace: {{ .Values.appNamespace }}
+  labels:
+    {{- include "portal.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [mts-api-release-state, mts-api-release-reports]
+    verbs: [get]
+  - apiGroups: [""]
+    resources: [services]
+    resourceNames: [mts-api-active]
+    verbs: [get]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [list]
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [list]
+  - apiGroups: [traefik.io]
+    resources: [traefikservices]
+    resourceNames: [mts-api-canary]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: portal-read
+  namespace: {{ .Values.appNamespace }}
+  labels:
+    {{- include "portal.labels" . | nindent 4 }}
+subjects:
+  - kind: ServiceAccount
+    name: portal
+    namespace: {{ .Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: portal-read

@@ -1,0 +1,99 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: portal
+  labels:
+    {{- include "portal.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: portal
+  template:
+    metadata:
+      labels:
+        {{- include "portal.labels" . | nindent 8 }}
+      annotations:
+        checksum/files: {{ (.Files.Glob "files/*").AsConfig | sha256sum }}
+    spec:
+      serviceAccountName: portal
+      automountServiceAccountToken: true
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: portal
+          image: {{ .Values.image }}
+          command: ["python", "-u", "/portal/server.py"]
+          env:
+            - {name: PORT, value: "8080"}
+            - {name: APP_NAMESPACE, value: {{ .Values.appNamespace | quote }}}
+            - {name: STAND_NAME, value: {{ .Values.standName | quote }}}
+            - {name: PROMETHEUS_URL, value: "http://prometheus.{{ .Release.Namespace }}.svc:9090"}
+            - {name: ALERTMANAGER_URL, value: "http://alertmanager.{{ .Release.Namespace }}.svc:9093"}
+            - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
+            - name: PORTAL_LINKS
+              value: {{ dict
+                "swagger" (printf "http://127.0.0.1:%v/docs" .Values.ingressPort)
+                "grafana_overview" (printf "http://%s:%v/d/mts-api-overview" .Values.hosts.grafana .Values.ingressPort)
+                "grafana_slo" (printf "http://%s:%v/d/mts-slo-releases" .Values.hosts.grafana .Values.ingressPort)
+                "prometheus" (printf "http://%s:%v/alerts" .Values.hosts.prometheus .Values.ingressPort)
+                "alertmanager" (printf "http://%s:%v/" .Values.hosts.alertmanager .Values.ingressPort)
+                | toJson | quote }}
+          ports:
+            - {name: http, containerPort: 8080}
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 20
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: files, mountPath: /portal, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: files
+          configMap:
+            name: portal-files
+        - name: tmp
+          emptyDir: {sizeLimit: 8Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: portal
+  labels:
+    {{- include "portal.labels" . | nindent 4 }}
+spec:
+  selector:
+    app.kubernetes.io/name: portal
+  ports:
+    - {name: http, port: 8080, targetPort: http}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: portal
+  labels:
+    {{- include "portal.labels" . | nindent 4 }}
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: {{ .Values.host }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: portal
+                port:
+                  name: http

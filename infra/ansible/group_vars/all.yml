@@ -21,6 +21,7 @@ prometheus_image: "{{ lookup('env', 'PROMETHEUS_IMAGE') }}"
 alertmanager_image: "{{ lookup('env', 'ALERTMANAGER_IMAGE') }}"
 grafana_image: "{{ lookup('env', 'GRAFANA_IMAGE') }}"
 blackbox_image: "{{ lookup('env', 'BLACKBOX_IMAGE') }}"
+python_image: "{{ lookup('env', 'PYTHON_IMAGE') }}"
 
 dockerhub_mirror: "{{ lookup('env', 'DOCKERHUB_MIRROR') }}"
 extra_ca_bundle: "{{ lookup('env', 'EXTRA_CA_BUNDLE') }}"

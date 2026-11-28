@@ -14,9 +14,17 @@ route:
       group_wait: 5s
       repeat_interval: 1h
 
+# Оба получателя доставляют уведомления в портал релизов (лента дежурного, webhook внутри
+# кластера); внешняя интеграция для постоянного стенда добавляется рядом.
 receivers:
   - name: team-default
+    webhook_configs:
+      - url: http://portal.monitoring.svc:8080/api/alertmanager
+        send_resolved: true
   - name: team-oncall-critical
+    webhook_configs:
+      - url: http://portal.monitoring.svc:8080/api/alertmanager
+        send_resolved: true
 
 inhibit_rules:
   # Если бизнес-метод недоступен целиком, отдельный алерт про долю ошибок избыточен.
