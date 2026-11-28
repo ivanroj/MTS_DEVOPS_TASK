@@ -42,6 +42,7 @@ Docker, ресурсы, порты, конфликтующие объекты и
 |---|---|
 | `kubelet is configured to not run on a host using cgroup v1` | Хост работает на cgroup v1. Роль `cluster` сама добавляет `--kubelet-arg=fail-cgroupv1=false`, если `docker info` показывает cgroup v1. Если кластер был создан без этого флага — `make down && make up` |
 | pod в `ContainerCreating`, события `failed to pull image … x509` | Узел k3s не доверяет TLS-прокси. Задайте `EXTRA_CA_BUNDLE` и выполните `make down && make up` |
+| pod не стартуют, в событиях `… oom_score_adj: permission denied` | Docker работает без `CAP_SYS_RESOURCE` (вложенные контейнеры, часть облачных песочниц). Создайте файл, например `/etc/mts-devops/99-oom.toml`, из двух строк: `[plugins.'io.containerd.cri.v1.runtime']` и `restrict_oom_score_adj = true`. В `.env` задайте `K3D_EXTRA_ARGS="--volume /etc/mts-devops/99-oom.toml:/var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.d/99-oom.toml@server:*"`, затем `make down && make up` |
 | `too many open files` в логах pod | `sudo sysctl -w fs.inotify.max_user_instances=512` (и `max_user_watches=524288`) |
 | `cluster dns configmap` не дождались | Посмотрите ошибки узла: `docker logs k3d-mts-devops-server-0 2>&1 \| grep -i error` |
 | Нужно начать с чистого листа | `make down` (секреты сохраняются), затем `make up`. Полная очистка — `make down PURGE=1 CONFIRM=yes` |
