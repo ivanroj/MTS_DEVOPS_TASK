@@ -115,7 +115,7 @@ k3s — 19 проверок `make verify-security` ([`docs/security.md`](docs/se
 <td valign="top">
 
 **Проверяемость**<br>
-68 unit-тестов, тесты правил Prometheus и SLO, 19 приёмочных сценариев на живом стенде, GitHub
+72 unit-теста, тесты правил Prometheus и SLO, 19 приёмочных сценариев на живом стенде, GitHub
 Actions на каждый push. Каждое решение оставляет отчёт в JSON и Markdown — на диске и в кластере
 ([`docs/testing.md`](docs/testing.md)).
 
@@ -165,12 +165,14 @@ Actions на каждый push. Каждое решение оставляет �
 
 ## Что проверено
 
-- **19 из 19 приёмочных сценариев** на стенде разработки, в том числе четыре сценария канарейки
-  (`canary`, `canary-rollback`, `canary-safe`, `canary-interrupted`) —
-  [`docs/validation/local-e2e.md`](docs/validation/local-e2e.md).
-- **15 из 15 сценариев** (набор до появления канарейки) на чистых виртуальных машинах GitHub:
-  Ubuntu 24.04 x86_64, Ubuntu 22.04 x86_64 и Ubuntu 24.04 arm64; ещё один прогон — в окружениях
-  Ubuntu 22.04, 24.04 и 26.04 (пакеты и Python этих версий).
+- **19 из 19 приёмочных сценариев** на стенде разработки и на чистом runner GitHub Ubuntu 24.04 на
+  каждый push, в том числе четыре сценария канарейки (`canary`, `canary-rollback`, `canary-safe`,
+  `canary-interrupted`) — [`docs/validation/local-e2e.md`](docs/validation/local-e2e.md),
+  [`docs/validation/github-actions.md`](docs/validation/github-actions.md).
+- **Матрица совместимости** (compat #17, все 19 сценариев): чистые ВМ Ubuntu 22.04 x86_64 и
+  24.04 arm64, окружения Ubuntu 24.04 и 26.04 — 19/19; в окружении 22.04 прогон нашёл дефект проверки
+  восстановления после отката канарейки — исправлен, повтор матрицы — после исправления
+  ([`docs/validation/compat.md`](docs/validation/compat.md)). До канарейки вся матрица проходила 15/15.
 - **Холодный запуск** `make up` на чистой ВМ — 3 мин 17 с – 3 мин 40 с; повторный — 15–20 с: ключ,
   секреты и активный релиз не меняются (Ansible лишь заново применяет чарты платформы и мониторинга
   и продлевает токен релизной учётной записи).
@@ -416,7 +418,7 @@ make up
 | Портал релизов и уведомления дежурному | `charts/portal` | http://portal.localhost:8080; `make demo-alert` | сводка без ошибок источников; уведомление «сработал» и «снят» в ленте |
 | Защита от одновременных изменений | `scripts/pylib/lock.py` | сценарий `concurrency` в `make test-e2e` | второй запуск получает отказ (код 10) |
 | Удаление стенда | `scripts/down.sh` | `make down` | контейнеров кластера не осталось |
-| Совместимость Ubuntu 22.04–26.04, x86_64/arm64 | `.github/workflows/compat.yml` | вкладка Actions → `compat` | все задания зелёные, 15/15 в каждом окружении (набор до канарейки) |
+| Совместимость Ubuntu 22.04–26.04, x86_64/arm64 | `.github/workflows/compat.yml` | вкладка Actions → `compat` | все задания зелёные (до канарейки — 15/15 в каждом окружении; прогон #17 с 19 сценариями — см. `docs/validation/compat.md`) |
 
 ## 8. Мониторинг и наблюдаемость
 

@@ -28,7 +28,7 @@ LLM в проекте — **инструмент разработки**, а не
 | Часть | Проверка |
 |---|---|
 | Код API | 27 unit-тестов pytest в образе (`scripts/ci.sh test`), ruff |
-| Логика gate (автоматической проверки релиза по метрикам) и канарейки | 17 + 13 unit-тестов (`scripts/tests/test_gate.py`, `test_canary.py`) |
+| Логика gate (автоматической проверки релиза по метрикам) и канарейки | 17 + 17 unit-тестов (`scripts/tests/test_gate.py`, `test_canary.py`) |
 | Портал релизов | 10 unit-тестов (`scripts/tests/test_portal.py`), проверка в браузере без ошибок консоли |
 | Правила алертов | `promtool check rules` и `promtool test rules` (7 групп для алертов здоровья и 3 — для SLO) |
 | Конфигурации | `helm lint --strict` и JSON-схемы values, `promtool check config`, `amtool check-config`, yamllint, shellcheck |

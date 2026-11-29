@@ -66,6 +66,22 @@ def summarize_http(samples: list[Sample], candidate_release: str | None = None) 
     return summary
 
 
+def recovery_check(
+    samples: list[Sample], back: float, prev_release: str | None, *, exclude_boundary: bool = False
+) -> tuple[bool, dict]:
+    """Восстановление после возврата трафика: от момента back не меньше 20 запросов, ни одной
+    ошибки и не меньше 99% ответов прежнего релиза.
+
+    exclude_boundary — окно строго после back. При снятии канарейки back — время последнего
+    ответа кандидата: этот ответ (возможно, ошибка дефектной версии) был до возврата и в окно
+    проверки не входит. При blue-green back — первый ответ прежнего релиза, он в окно входит.
+    """
+    window = [s for s in samples if s.wall > back or (s.wall == back and not exclude_boundary)]
+    rec = summarize_http(window, prev_release)
+    recovered = rec["requests"] >= 20 and rec["failed"] == 0 and (rec.get("candidate_share") or 0) >= 0.99
+    return recovered, rec
+
+
 def fail_fast(samples: list[Sample], t: Thresholds) -> str | None:
     """Ранняя остановка окна при явной деградации (не ждём конца окна)."""
     if len(samples) < t.fail_fast_min_samples:

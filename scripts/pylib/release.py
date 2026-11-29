@@ -38,6 +38,7 @@ from .gate import (
     evaluate_metrics,
     fail_fast,
     parse_canary_steps,
+    recovery_check,
     summarize_http,
 )
 from .httpprobe import QUOTE_EXPECTED_TOTAL, QUOTE_PAYLOAD, LoadGenerator, request
@@ -942,9 +943,10 @@ class ReleaseController:
         if back is not None:
             self._mark("cutback_observed", seconds_after_rollback=round(back - rb_started, 2))
             time.sleep(10)
-            rec = summarize_http(load.snapshot(since=back), prev_info.get("release_id"))
+            recovered, rec = recovery_check(
+                load.snapshot(since=back), back, prev_info.get("release_id"), exclude_boundary=canary
+            )
             verification.update(rec)
-            recovered = rec["requests"] >= 20 and rec["failed"] == 0 and (rec.get("candidate_share") or 0) >= 0.99
         # Доказательства из Prometheus снимаются уже после возврата трафика (не задерживают его):
         # видны ли ошибки кандидата в метриках, независимо от собственных HTTP-проб контроллера.
         if pods and cutover:

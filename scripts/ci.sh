@@ -176,7 +176,16 @@ stage_push() {
      && ! curl -fsS -o /dev/null --max-time 5 --noproxy '*' "http://127.0.0.1:${REGISTRY#localhost:}/v2/"; then
     die "registry стенда ${REGISTRY} недоступен: стадии push нужен работающий стенд (make up); без стенда — scripts/ci.sh lint test validate build scan"
   fi
-  docker push --quiet "${IMAGE}" >/dev/null
+  # Повтор при временной ошибке registry: GHCR отвечает «unknown blob», когда два прогона
+  # (например, ветка и main с одним коммитом) одновременно публикуют одни и те же слои.
+  # Push идемпотентен, digest считается после; три неудачи подряд — провал стадии.
+  local attempt
+  for attempt in 1 2 3; do
+    docker push --quiet "${IMAGE}" >/dev/null && break
+    [[ ${attempt} -lt 3 ]] || die "docker push ${IMAGE} не удался 3 раза подряд"
+    warn "docker push не удался (попытка ${attempt} из 3), повтор через $((attempt * 10)) с"
+    sleep $((attempt * 10))
+  done
   local digest
   digest="$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "${IMAGE}" \
             | grep "^${REGISTRY}/${IMAGE_NAME}@" | head -1 | cut -d@ -f2)"

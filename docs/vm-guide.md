@@ -188,14 +188,14 @@ Chrome, Firefox и Edge сами направляют `*.localhost` на `127.0.
 
 | Окружение | Как | Результат |
 |---|---|---|
-| Ubuntu 24.04 x86_64, чистая ВМ | Runner GitHub `ubuntu-24.04`: `make doctor` → `make up` → 15 сценариев (`ci.yml`, на каждый push) | ✅ 15/15 ([`docs/validation/github-actions.md`](validation/github-actions.md)) |
-| Ubuntu 22.04 x86_64, чистая ВМ | Runner `ubuntu-22.04`: `make prereqs` (python3.12 из deadsnakes; Docker CE на runner предустановлен) → … → 15 сценариев (`compat.yml`) | ✅ 15/15, `make up` 3 мин 22 с ([`docs/validation/compat.md`](validation/compat.md)) |
-| Ubuntu 24.04 aarch64 (arm64), чистая ВМ | Runner `ubuntu-24.04-arm`: `make prereqs` → … → 15 сценариев | ✅ 15/15, `make up` 3 мин 17 с |
-| Ubuntu 22.04 / 24.04 / 26.04 — пакеты и окружение | Контейнер `ubuntu:<версия>` с Docker хоста. `make prereqs` ставит Docker CLI (`docker.io`), buildx и Python из архивов Ubuntu, дальше — полный путь. Docker daemon — от хоста | ✅ 15/15 в каждом (Python 3.12 / 3.12 / 3.14) |
+| Ubuntu 24.04 x86_64, чистая ВМ | Runner GitHub `ubuntu-24.04`: `make doctor` → `make up` → все приёмочные сценарии (`ci.yml`, на каждый push) | ✅ 19/19 в прогонах #31–#37 ([`docs/validation/github-actions.md`](validation/github-actions.md)) |
+| Ubuntu 22.04 x86_64, чистая ВМ | Runner `ubuntu-22.04`: `make prereqs` (python3.12 из deadsnakes; Docker CE на runner предустановлен) → … → все сценарии (`compat.yml`) | ✅ 19/19 (прогон #17); до канарейки 15/15, `make up` 3 мин 22 с ([`docs/validation/compat.md`](validation/compat.md)) |
+| Ubuntu 24.04 aarch64 (arm64), чистая ВМ | Runner `ubuntu-24.04-arm`: `make prereqs` → … → все сценарии | ✅ 19/19 (прогон #17); до канарейки 15/15, `make up` 3 мин 17 с |
+| Ubuntu 22.04 / 24.04 / 26.04 — пакеты и окружение | Контейнер `ubuntu:<версия>` с Docker хоста. `make prereqs` ставит Docker CLI (`docker.io`), buildx и Python из архивов Ubuntu, дальше — полный путь. Docker daemon — от хоста | прогон #17: 24.04 и 26.04 — ✅ 19/19; 22.04 — 18/19, найденный дефект отката канарейки исправлен. До канарейки — ✅ 15/15 в каждом (Python 3.12 / 3.12 / 3.14) |
 | Ubuntu 24.04, среда разработки | Маршрут из раздела 4 вручную; перезапуск Docker как имитация перезагрузки | ✅ все команды; после перезапуска `verify` 14/14 через 34 с ([`docs/validation/local-e2e.md`](validation/local-e2e.md)) |
 
-Матрица выше прогонялась на наборе из 15 сценариев (до канарейки). Полный набор из 19 сценариев
-проверен на стенде разработки ([`docs/validation/local-e2e.md`](validation/local-e2e.md)).
+До канарейки матрица прогонялась на наборе из 15 сценариев, начиная с прогона #17 — на всех 19.
+Полный набор проверен также на стенде разработки ([`docs/validation/local-e2e.md`](validation/local-e2e.md)).
 
 Пиковая память хоста за `make up` и 15 сценариев — около 2,2 ГиБ. Место на диске после полного
 прогона — около 9 ГБ.

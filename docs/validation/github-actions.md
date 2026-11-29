@@ -109,6 +109,25 @@ Run: https://github.com/ivanroj/MTS_DEVOPS_TASK/actions/runs/38822012480
 | [#10](https://github.com/ivanroj/MTS_DEVOPS_TASK/actions/runs/38830873465) | `18eb57e` (документация) | ✅ checks, image, e2e |
 | [#11](https://github.com/ivanroj/MTS_DEVOPS_TASK/actions/runs/38836825455) | `a6703da` (исправления по независимой перепроверке, строгий e2e) | ✅ checks, image, e2e |
 
+После канарейки, SLO и портала job `e2e` гоняет все 19 сценариев на чистом `ubuntu-24.04`:
+
+| Run | Commit | Результат |
+|---|---|---|
+| #31 | `49efe68` (канарейка) | ✅ checks, image, e2e 19/19 |
+| #32 | `e478d85` (SLO и бюджет ошибок) | ✅ checks, image, e2e 19/19 |
+| #33 | `413078a` (портал релизов) | ✅ checks, image, e2e 19/19 |
+| #34 | `81f6772` (документация) | ✅ checks, image, e2e 19/19 |
+| #35 | `b7d7f6f` (алерт пробы при первичной установке) | ✅ checks, image, e2e 19/19 |
+| #36 | `dea9f3d`, ветка `claude/friendly-ride-7k6cyd` | ✅ checks, image, e2e 19/19 |
+| [#37](https://github.com/ivanroj/MTS_DEVOPS_TASK/actions/runs/46206158018) | `dea9f3d`, ветка `main` | ✅ checks, e2e 19/19; ❌ image: публикация в GHCR — `unknown blob` |
+
+**#37.** Один и тот же коммит был запушен в ветку и в `main` с разницей в пару минут. Прогоны #36 и
+#37 одновременно публиковали одни и те же слои образа в один пакет GHCR, и registry ответил одному
+из них `unknown blob`. Кроме того, шаг публикации не показал эту ошибку: без `pipefail` код возврата
+`scripts/ci.sh push` терялся в конвейере `| tail -1`, и шаг упал дальше на непонятном
+`cp: cannot stat ''`. Исправлено: `scripts/ci.sh push` повторяет `docker push` до трёх раз с паузой
+(push идемпотентен, digest считается после), а шаг публикации выполняется с `set -o pipefail`.
+
 GitHub отменил ожидавшие запуска прогоны #7 и #8 как устаревшие: в группе concurrency ждёт только
 самый новый прогон. Совместимость с другими версиями Ubuntu и arm64 — в [`compat.md`](compat.md).
 

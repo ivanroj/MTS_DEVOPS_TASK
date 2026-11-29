@@ -10,6 +10,7 @@ from pylib.gate import (
     canary_share_bounds,
     evaluate_canary_step,
     parse_canary_steps,
+    recovery_check,
 )
 from pylib.httpprobe import Sample
 
@@ -88,6 +89,41 @@ class CanaryFailFastTest(unittest.TestCase):
 
     def test_small_sample_waits(self) -> None:
         self.assertIsNone(canary_fail_fast(mix(5, 10, cand_failed=5), CAND, T))
+
+
+class RecoveryCheckTest(unittest.TestCase):
+    """Проверка восстановления после возврата трафика (откат канарейки и blue-green)."""
+
+    @staticmethod
+    def after_rollback(back: float, *, last_candidate_status: int = 500, stable_failed_at: int | None = None):
+        # последний ответ кандидата пришёл в момент back (ошибка дефектной версии), дальше — только прежний релиз
+        out = [Sample(back, "quote", last_candidate_status, 200, 0.01, CAND, "blue")]
+        for i in range(1, 201):
+            status = 500 if i == stable_failed_at else 200
+            out.append(Sample(back + i * 0.05, "list_tariffs", status, 200, 0.01, STABLE, "green"))
+        return out
+
+    def test_canary_boundary_response_is_not_part_of_recovery(self) -> None:
+        # регрессия: ошибка кандидата ровно в момент back давала rollback_failed вместо rolled_back
+        ok, rec = recovery_check(self.after_rollback(100.0), 100.0, STABLE, exclude_boundary=True)
+        self.assertTrue(ok, rec)
+        self.assertEqual(rec["failed"], 0)
+        self.assertEqual(rec["candidate_share"], 1.0)
+
+    def test_boundary_counts_when_not_excluded(self) -> None:
+        # blue-green: back — первый ответ прежнего релиза, граница входит в окно
+        ok, rec = recovery_check(self.after_rollback(100.0), 100.0, STABLE)
+        self.assertFalse(ok)
+        self.assertEqual(rec["failed"], 1)
+
+    def test_error_after_rollback_fails_recovery(self) -> None:
+        ok, rec = recovery_check(self.after_rollback(100.0, stable_failed_at=50), 100.0, STABLE, exclude_boundary=True)
+        self.assertFalse(ok)
+        self.assertEqual(rec["failed"], 1)
+
+    def test_too_few_requests_is_not_recovery(self) -> None:
+        samples = self.after_rollback(100.0)[:10]
+        self.assertFalse(recovery_check(samples, 100.0, STABLE, exclude_boundary=True)[0])
 
 
 class CanaryStepsTest(unittest.TestCase):
