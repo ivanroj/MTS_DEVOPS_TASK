@@ -758,9 +758,11 @@ class ReleaseController:
                 fail(f"шаг {weight}%: ранняя остановка — {reason}")
                 self.report.event("fail_fast", weight=weight, reason=reason)
                 break
-        seconds = min(time.time(), end) - start
+        # при ранней остановке статистика шага — по тому же окну, что и её причина (с момента смены веса)
+        since = set_at if reason else start
+        seconds = min(time.time(), end) - since
         res = evaluate_canary_step(
-            load.snapshot(since=start), self.release_id, weight, self.t, seconds=seconds, rps=self.canary_rps
+            load.snapshot(since=since), self.release_id, weight, self.t, seconds=seconds, rps=self.canary_rps
         )
         if reason:  # итог шага — причина ранней остановки; полная статистика остаётся в details
             res = GateResult(False, [reason], res.details)
